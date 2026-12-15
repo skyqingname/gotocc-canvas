@@ -66,7 +66,7 @@ import type { CanvasNodeData } from "@/types/canvas";
 import type { AgentMediaSettings } from "@/services/api/agent";
 import { addSkill, listAddedSkills, listSkillLibraryCategories, listSkills, listSkillPresets, setSkillAgentMode, type Skill, type SkillAgentMode, type SkillCategory, type SkillLibraryCategory, type SkillPreset } from "@/services/api/skills";
 import { SkillRecommendationsModal } from "@/components/skills/skill-recommendations-modal";
-import { reconcileSkillSelection } from "@/services/skill-runtime";
+import { isRuntimeSkill, reconcileSkillSelection } from "@/services/skill-runtime";
 import {
     clearCloudAgentPendingSubmission,
     cloudAgentConversationServerId,
@@ -534,7 +534,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const browsingSkills = canUseSkills && open && (skillsOpen || view === "settings");
     const choosingSceneSkill = canUseSkills && open && skillsOpen;
     const needsInstalledSkills = browsingSkills || (canUseSkills && open && (selectedSkillIds.length > 0 || agentSkillLookupPattern.test(prompt)));
-    const installedSkills = useMemo(() => (canUseSkills ? skills.filter((skill) => skill.isAdded) : []), [skills, canUseSkills]);
+    const installedSkills = useMemo(() => (canUseSkills ? skills.filter(isRuntimeSkill) : []), [skills, canUseSkills]);
     // 消息和输入框共用的引用表：每次渲染都新建会让全部消息重新解析 Markdown。
     const conversationReferences = useMemo(() => [...references.filter((reference) => canUseSkills || reference.kind !== "skill"), ...buildSkillMentionReferences(installedSkills)], [references, installedSkills, canUseSkills]);
     const installedSkillIds = useMemo(() => new Set(installedSkills.map((skill) => skill.skillId)), [installedSkills]);
@@ -579,7 +579,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         if (!choosingSceneSkill) return;
         listSkills({ scope: "created", pageSize: 50 })
             .then((result) => {
-                if (active) setCreatedSkills(result.skills || []);
+                if (active) setCreatedSkills((result.skills || []).filter((skill) => !skill.sealed));
             })
             .catch((cause) => {
                 if (active) setMessages((current) => appendAgentError(current, "created-skills-error", cause, "自建技能读取失败"));
@@ -840,7 +840,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         })
             .then((result) => {
                 if (active) {
-                    setMarketSkills(result.skills);
+                    setMarketSkills(result.skills.filter((skill) => !skill.sealed));
                     setSkillHasMore(result.hasMore);
                     setSkillPage(result.page);
                     setSkillCategories(result.categories);
@@ -889,7 +889,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 sort: "popular",
             });
             if (requestKey !== skillBrowseKeyRef.current) return;
-            setMarketSkills((current) => [...current, ...result.skills.filter((skill) => !current.some((item) => item.skillId === skill.skillId))]);
+            setMarketSkills((current) => [...current, ...result.skills.filter((skill) => !skill.sealed && !current.some((item) => item.skillId === skill.skillId))]);
             setSkillCategories(result.categories);
             setSkillPage(result.page);
             setSkillHasMore(result.hasMore);

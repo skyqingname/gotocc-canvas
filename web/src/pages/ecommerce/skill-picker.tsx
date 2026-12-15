@@ -4,6 +4,7 @@ import { App, Button, Checkbox, Input, Modal, Segmented } from "antd";
 import { BookOpen, RefreshCw, Search, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addSkill, installSkillUpload, listAddedSkills, listSkills, type Skill } from "@/services/api/skills";
+import { isRuntimeSkill } from "@/services/skill-runtime";
 import { curationQuery, matchesCuration, useSkillCuration } from "@/components/skills/skill-curation-browser";
 import { fallbackSkillCategories } from "@/pages/skills/skill-catalog";
 import { getActiveUserScope } from "@/lib/user-scope";
@@ -52,7 +53,7 @@ function AuthorizedEcommerceSkillPicker({ selected, onChange, disabled }: Props)
         if (!isCurrent()) return;
         const result = await listAddedSkills();
         if (!isCurrent()) return;
-        setInstalled(result.skills.filter((skill) => skill.isAdded));
+        setInstalled(result.skills.filter(isRuntimeSkill));
     }, [isCurrent]);
     useEffect(() => {
         if (!open) return;
@@ -69,7 +70,7 @@ function AuthorizedEcommerceSkillPicker({ selected, onChange, disabled }: Props)
             void listSkills({ scope: "public", search: query.trim(), pageSize: 30, page: 1, ...(curation?.enabled ? curationQuery(curation, category) : category ? { tag: category } : {}) })
                 .then((result) => {
                     if (!active || !isCurrent()) return;
-                    setMarket(result.skills);
+                    setMarket(result.skills.filter((skill) => !skill.sealed));
                     setOffset(result.nextOffset);
                     setHasMore(result.hasMore);
                 })
@@ -124,7 +125,7 @@ function AuthorizedEcommerceSkillPicker({ selected, onChange, disabled }: Props)
         try {
             const result = await listSkills({ scope: "public", search: query.trim(), pageSize: 30, page: Math.floor(offset / 30) + 1, ...(curation?.enabled ? curationQuery(curation, category) : category ? { tag: category } : {}) });
             if (!isCurrent()) return;
-            setMarket((current) => [...current, ...result.skills.filter((skill) => !current.some((item) => item.skillId === skill.skillId))]);
+            setMarket((current) => [...current, ...result.skills.filter((skill) => !skill.sealed && !current.some((item) => item.skillId === skill.skillId))]);
             setOffset(result.nextOffset);
             setHasMore(result.hasMore);
         } catch (cause) {

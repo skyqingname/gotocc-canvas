@@ -40,7 +40,7 @@ import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/wo
 import { WorkspaceErrorState, WorkspaceState } from "@/components/layout/workspace-state";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
-import { fallbackSkillCategories, formatSkillCount, skillAccent, skillCategoryLabel, skillGlyph } from "@/pages/skills/skill-catalog";
+import { fallbackSkillCategories, formatSkillCount, sealedSkillLabel, skillAccent, skillCategoryLabel, skillGlyph } from "@/pages/skills/skill-catalog";
 import { SkillDetailModal } from "@/pages/skills/skill-detail-drawer";
 import { SkillEditorDrawer } from "@/pages/skills/skill-editor-drawer";
 import { SkillInstallModal } from "@/pages/skills/skill-install-modal";
@@ -896,6 +896,11 @@ function SkillCard({
                                     <Lock aria-hidden="true" />
                                 </span>
                             </Tooltip>
+                        ) : null}
+                        {skill.sealed ? (
+                            <span className="skill-tile-chip" title="内容不公开，可在创作页文本模式直接选用">
+                                <span>{sealedSkillLabel(skill.feeMicrocredits)}</span>
+                            </span>
                         ) : null}
                     </div>
                 </div>

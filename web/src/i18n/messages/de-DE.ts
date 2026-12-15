@@ -295,6 +295,7 @@ export const deDE: Messages = {
             prompts: { label: "Prompt-Präferenzen", description: "Plattformvorlagen pro Aufgabe anpassen" },
             "agent-memory": { label: "Agent-Gedächtnis", description: "Freigeben, hinzufügen, exportieren, importieren, verdichten" },
             "ark-assets": { label: "Ark-Assetbibliothek", description: "Personenverifizierung und Asset-Gruppen" },
+            "api-keys": { label: "API-Schlüssel", description: "Canvas-CLI und lokale Agents" },
             storage: { label: "Mein Objektspeicher", description: "Persönlichen Medienspeicher verwalten" },
             diagnostics: { label: "Diagnose", description: "Protokolle zur Fehlersuche exportieren" },
             feedbacks: { label: "Mein Feedback", description: "Probleme, Vorschläge und offizielle Antworten" },

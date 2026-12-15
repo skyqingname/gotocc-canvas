@@ -20,10 +20,16 @@ export type CreationVideoPreferences = {
     videoQuality?: string;
 };
 
+/** 文本模式记住上次选用的封装技能；空字符串表示不使用。 */
+export type CreationTextPreferences = {
+    sealedSkillId?: string;
+};
+
 export type CreationComposerPreferences = {
     mode?: CreationModePreference;
     image?: CreationImagePreferences;
     video?: CreationVideoPreferences;
+    text?: CreationTextPreferences;
 };
 
 type CreationPreferencesStore = {
@@ -32,6 +38,7 @@ type CreationPreferencesStore = {
     rememberMode: (mode: CreationModePreference) => void;
     rememberImageSettings: (settings: CreationImagePreferences) => void;
     rememberVideoSettings: (settings: CreationVideoPreferences) => void;
+    rememberTextSettings: (settings: CreationTextPreferences) => void;
 };
 
 export const CREATION_PREFERENCES_STORE_KEY = "open_ai_canvas:creation_preferences";
@@ -65,15 +72,23 @@ function normalizeVideoPreferences(value: unknown): CreationVideoPreferences | u
     return Object.keys(preferences).length ? preferences : undefined;
 }
 
+function normalizeTextPreferences(value: unknown): CreationTextPreferences | undefined {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+    const raw = value as Record<string, unknown>;
+    return nonEmptyString(raw.sealedSkillId) ? { sealedSkillId: raw.sealedSkillId } : undefined;
+}
+
 export function normalizeCreationComposerPreferences(value: unknown): CreationComposerPreferences {
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     const raw = value as Record<string, unknown>;
     const image = normalizeImagePreferences(raw.image);
     const video = normalizeVideoPreferences(raw.video);
+    const text = normalizeTextPreferences(raw.text);
     return {
         ...(raw.mode === "text" || raw.mode === "image" || raw.mode === "video" ? { mode: raw.mode } : {}),
         ...(image ? { image } : {}),
         ...(video ? { video } : {}),
+        ...(text ? { text } : {}),
     };
 }
 
@@ -85,6 +100,7 @@ export const useCreationPreferencesStore = create<CreationPreferencesStore>()(
             rememberMode: (mode) => set((state) => ({ preferences: { ...state.preferences, mode } })),
             rememberImageSettings: (settings) => set((state) => ({ preferences: { ...state.preferences, image: { ...state.preferences.image, ...settings } } })),
             rememberVideoSettings: (settings) => set((state) => ({ preferences: { ...state.preferences, video: { ...state.preferences.video, ...settings } } })),
+            rememberTextSettings: (settings) => set((state) => ({ preferences: { ...state.preferences, text: { ...state.preferences.text, ...settings } } })),
         }),
         {
             name: CREATION_PREFERENCES_STORE_KEY,

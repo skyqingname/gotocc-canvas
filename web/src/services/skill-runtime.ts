@@ -86,8 +86,13 @@ const SKILL_REF_PATTERN = /@\[skill:([^\]]+)\]/g;
 const TEXT_FILE_EXTENSIONS = new Set([".md", ".mdx", ".txt", ".json", ".yaml", ".yml", ".toml", ".csv"]);
 const EMPTY_PROVENANCE: SkillRuntimeProvenance = { skillIds: [], skillVersions: [], skillFiles: [] };
 
+/** 运行时可用的技能：已加入技能库且未封装。封装技能只在创作页文本模式由服务器注入，不进 @、Agent、短剧、电商和画布节点。 */
+export function isRuntimeSkill(skill: Skill) {
+    return skill.isAdded && !skill.sealed;
+}
+
 export function resolveSkillMentions(prompt: string, skills: Skill[], selectedSkillIds?: string[]) {
-    const activeSkills = skills.filter((skill) => skill.isAdded);
+    const activeSkills = skills.filter(isRuntimeSkill);
     if (!activeSkills.length) return [];
     if (selectedSkillIds) {
         const byId = new Map(activeSkills.map((skill) => [skill.skillId, skill]));
@@ -109,7 +114,7 @@ export function resolveSkillMentions(prompt: string, skills: Skill[], selectedSk
 export function reconcileSkillSelection(selectedSkillIds: string[], skills: Skill[], ready = true): { skillIds: string[]; removedSkillIds: string[] } {
     const unique = Array.from(new Set(selectedSkillIds.map((id) => id.trim()).filter(Boolean)));
     if (!ready) return { skillIds: unique, removedSkillIds: [] };
-    const available = new Set(skills.filter((skill) => skill.isAdded).map((skill) => skill.skillId));
+    const available = new Set(skills.filter(isRuntimeSkill).map((skill) => skill.skillId));
     return {
         skillIds: unique.filter((id) => available.has(id)),
         removedSkillIds: unique.filter((id) => !available.has(id)),
@@ -117,18 +122,16 @@ export function reconcileSkillSelection(selectedSkillIds: string[], skills: Skil
 }
 
 export function buildSkillMentionReferences(skills: Skill[]): CanvasResourceReference[] {
-    return skills
-        .filter((skill) => skill.isAdded)
-        .map((skill) => ({
-            id: `skill:${skill.skillId}`,
-            nodeId: `skill:${skill.skillId}`,
-            kind: "skill" as const,
-            label: skill.skillName,
-            title: skill.skillName,
-            text: skill.description,
-            active: true,
-            skill,
-        }));
+    return skills.filter(isRuntimeSkill).map((skill) => ({
+        id: `skill:${skill.skillId}`,
+        nodeId: `skill:${skill.skillId}`,
+        kind: "skill" as const,
+        label: skill.skillName,
+        title: skill.skillName,
+        text: skill.description,
+        active: true,
+        skill,
+    }));
 }
 
 export function skillRuntimeMetadata(provenance: SkillRuntimeProvenance): SkillRuntimeMetadata {

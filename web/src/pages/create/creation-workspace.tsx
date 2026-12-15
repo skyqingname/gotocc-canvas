@@ -11,7 +11,30 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock3, Film, History, Image as ImageIcon, LoaderCircle, Maximize2, MessageSquareText, Minimize2, Plus, SlidersHorizontal, Trash2, Waves, X, Orbit, PenLine } from "lucide-react";
+import {
+    ArrowUp,
+    Check,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Clapperboard,
+    Clock3,
+    Film,
+    History,
+    Image as ImageIcon,
+    LoaderCircle,
+    Maximize2,
+    MessageSquareText,
+    Minimize2,
+    Plus,
+    SlidersHorizontal,
+    Trash2,
+    Waves,
+    WandSparkles,
+    X,
+    Orbit,
+    PenLine,
+} from "lucide-react";
 
 import { WorkingGlow } from "@/components/ai/working-indicator";
 import { formatVideoResolutionLabel as videoResolutionLabel } from "@/lib/video-generation-options";
@@ -20,7 +43,7 @@ import { VoiceRecordingButton } from "@/components/conversation/voice-recording-
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { ModelPicker } from "@/components/model-picker";
 import { aceternityMotion } from "@/lib/aceternity-motion";
-import { CreditSymbol, requestCreditCost } from "@/constant/credits";
+import { CreditSymbol, formatCredits, requestCreditCost } from "@/constant/credits";
 import { ASSET_CATEGORY_LABELS } from "@/lib/asset-category";
 import { formatShotOrdinal } from "@/lib/shot-label";
 import { buildImageResolutionOptions, formatImageResolutionSize, supportsImageResolutionPresets } from "@/lib/image-resolution-tiers";
@@ -33,6 +56,7 @@ import { imageQualityLabel } from "@/lib/image-quality";
 import { modelQuoteDescription, modelQuoteRequest } from "@/lib/model-pricing";
 import { quoteModel, type LogicalModelQuote } from "@/services/api/logical-models";
 import { modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
+import type { SealedSkill } from "@/services/api/skills";
 import { useUserStore } from "@/stores/use-user-store";
 import { useGenerationBatchLimit, batchQuoteTotal } from "@/lib/generation-batch-limit";
 import type { PromptOptimizerProvider } from "@/lib/plugins/plugin-types";
@@ -44,6 +68,7 @@ import { creationMessageNeedsResultSync } from "./creation-conversations";
 import "./creation-product.css";
 import "./creation-scrollbars.css";
 import { CreationAttachmentThumbnail, CreationMediaPreviewModal } from "./creation-workspace-messages";
+import { useSealedSkillSelection } from "./use-sealed-skill-selection";
 
 export { CreationHistoryDrawer } from "./creation-workspace-history";
 export { CreationMessageView } from "./creation-workspace-messages";
@@ -275,10 +300,22 @@ export function CreationComposer(props: ComposerProps) {
             });
         return () => controller.abort();
     }, [creditsEnabled, quoteRequest, userId]);
-    const generationCredits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, props.mode === "image" ? imageTaskCount : 1) : credits;
+    const sealedSkills = useSealedSkillSelection();
+    // /models/:id/quote 只含模型费，封装技能费在这里加一次；团队空间提交前的 /tasks/quote 已由后端含技能费，task-center 原样确认，不再叠加。
+    const sealedSkill = props.mode === "text" ? sealedSkills.selected : undefined;
+    const modelCredits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, props.mode === "image" ? imageTaskCount : 1) : credits;
+    const generationCredits = sealedSkill && modelCredits !== null ? modelCredits + sealedSkill.feeMicrocredits / 1_000_000 : modelCredits;
+    const skillFeeHint = sealedSkill ? `含技能费 ${formatCredits(sealedSkill.feeMicrocredits)} 积分` : "";
     const showCost = creditsEnabled && generationCredits !== null && generationCredits !== undefined;
     const formattedCredits = generationCredits?.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
-    const actionLabel = props.referenceReplacementBusy ? "正在替换参考图" : interactionBusy || (props.generationActive && !canSubmit) ? "生成中" : showCost ? `${!userId || routeQuote?.estimated ? "预估" : "消耗"} ${formattedCredits} 积分，发送` : "发送";
+    const costDescription = [skillFeeHint, routeQuote ? `${sealedSkill ? "模型部分：" : ""}${modelQuoteDescription(routeQuote)}` : ""].filter(Boolean).join("；");
+    const actionLabel = props.referenceReplacementBusy
+        ? "正在替换参考图"
+        : interactionBusy || (props.generationActive && !canSubmit)
+          ? "生成中"
+          : showCost
+            ? `${!userId || routeQuote?.estimated ? "预估" : "消耗"} ${formattedCredits} 积分${skillFeeHint ? `（${skillFeeHint}）` : ""}，发送`
+            : "发送";
     // Send-button working state must span the WHOLE generation (not just the
     // submit-lock window): spinner + glow stay while a message is pending and
     // the composer is empty; typing a next prompt returns the arrow so the
@@ -622,6 +659,7 @@ export function CreationComposer(props: ComposerProps) {
                         showOptionPrices
                         variant="creation"
                     />
+                    {props.mode === "text" && sealedSkills.skills?.length ? <SealedSkillPicker skills={sealedSkills.skills} selected={sealedSkills.selected} onSelect={sealedSkills.select} disabled={interactionBusy} /> : null}
                     {props.mode === "video" || (props.mode === "image" && imageSettingsSupported) ? <GenerationSettingsMenu {...props} /> : null}
                     {props.mode === "video" ? <DurationMenu profile={props.videoProfile} seconds={props.seconds} onChange={props.setSeconds} /> : null}
                     {props.mode === "text" ? (
@@ -655,7 +693,7 @@ export function CreationComposer(props: ComposerProps) {
                 >
                     {showWorkingGlow ? <WorkingGlow active color="var(--creation-text)" radius="var(--button-radius)" /> : null}
                     {showCost ? (
-                        <span className="creation-submit-cost" title={routeQuote ? modelQuoteDescription(routeQuote) : undefined}>
+                        <span className="creation-submit-cost" title={costDescription || undefined}>
                             <CreditSymbol />
                             <span>{routeQuote?.estimated ? `预估:${formattedCredits}` : formattedCredits}</span>
                         </span>
@@ -962,6 +1000,65 @@ function GenerationSettingsMenu(props: ComposerProps) {
                 <SlidersHorizontal />
                 <span>{summary}</span>
                 <ChevronDown className={open ? "is-open" : ""} />
+            </button>
+        </Popover>
+    );
+}
+
+// 封装技能选择与模型选择同一套触发器和菜单样式；一次只能选一个，第一项用于取消。
+function SealedSkillPicker({ skills, selected, onSelect, disabled }: { skills: SealedSkill[]; selected?: SealedSkill; onSelect: (skillId: string) => void; disabled: boolean }) {
+    const [open, setOpen] = useState(false);
+    const choose = (skillId: string) => {
+        onSelect(skillId);
+        setOpen(false);
+    };
+    const option = (key: string, active: boolean, title: string, meta: string, description: string) => (
+        <button key={key} type="button" role="option" aria-selected={active} className="canvas-model-picker-option" onClick={() => choose(key)}>
+            <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
+                <span className="min-w-0 flex-1 overflow-hidden">
+                    <span className="flex min-w-0 items-center gap-2 overflow-hidden">
+                        <span className="truncate text-[var(--fs-label)] font-medium leading-none">{title}</span>
+                        {meta ? <span className="shrink-0 text-[var(--fs-label)] leading-none tabular-nums opacity-60">{meta}</span> : null}
+                    </span>
+                    {description ? <span className="mt-1 block truncate text-[var(--fs-label)] opacity-60">{description}</span> : null}
+                </span>
+            </span>
+            <span className="canvas-model-picker-option-check ml-1 shrink-0" aria-hidden="true">
+                {active ? <Check className="size-full" /> : null}
+            </span>
+        </button>
+    );
+    return (
+        <Popover
+            open={open}
+            onOpenChange={setOpen}
+            trigger="click"
+            placement="bottomLeft"
+            arrow={false}
+            classNames={{ root: "canvas-model-picker-popover creation-model-picker-popover", container: "canvas-composer-popover-surface creation-model-picker-surface", content: "canvas-composer-popover-content" }}
+            content={
+                <div className="canvas-model-picker-menu creation-model-picker-menu is-brand-list" role="listbox" aria-label="选择技能">
+                    {option("", !selected, "不使用技能", "", "")}
+                    {skills.map((skill) => option(skill.skillId, skill.skillId === selected?.skillId, skill.skillName, `每次 ${formatCredits(skill.feeMicrocredits)} 积分`, skill.description))}
+                </div>
+            }
+        >
+            <button
+                type="button"
+                className="canvas-composer-model-picker creation-model-picker min-w-36 max-w-full"
+                aria-haspopup="listbox"
+                aria-expanded={open}
+                aria-label={selected ? `技能：${selected.skillName}` : "选择技能"}
+                title={selected?.skillName}
+                disabled={disabled}
+            >
+                <span className="canvas-model-picker-label flex min-w-0 items-center gap-2">
+                    <span className="canvas-model-picker-trigger-icon">
+                        <WandSparkles className="size-3.5" aria-hidden="true" />
+                    </span>
+                    <span className="canvas-model-picker-trigger-text min-w-0 flex-1 truncate">{selected ? selected.skillName : "技能"}</span>
+                </span>
+                <ChevronDown className={`canvas-model-picker-chevron${open ? " is-open" : ""}`} aria-hidden="true" />
             </button>
         </Popover>
     );
