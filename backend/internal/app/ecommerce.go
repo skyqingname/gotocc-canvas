@@ -123,6 +123,9 @@ func (s *Service) EcommerceSkillPrompt(userID string, ids []string) (string, err
 		if !skill.IsAdded {
 			return "", BadAuthRequest("只能使用已安装且启用的技能")
 		}
+		if skill.Sealed {
+			return "", BadAuthRequest("封装技能只能在文本节点使用，不能用于电商策划")
+		}
 		file, err := s.SkillPackageFile(userID, id, "SKILL.md")
 		if err != nil {
 			return "", err

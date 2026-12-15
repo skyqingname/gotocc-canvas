@@ -18,7 +18,22 @@ func (gotoccSchemaMigration) TableName() string { return "gotocc_schema_migratio
 
 // gotoccSchemaMigrations 是自有发行的迁移序列，版本号从 1 递增，只追加不改写。
 var gotoccSchemaMigrations = []migration{
+	{version: 1, name: "sealed_skills", checksum: "sha256:gotocc-sealed-skills-v1-20261215", apply: migrateSealedSkills},
 	{version: 2, name: "user_api_keys", checksum: "sha256:gotocc-user-api-keys-v2-20261215", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.UserAPIKey{}) }},
+}
+
+// migrateSealedSkills 为技能增加封装标记、技能费、分成方和分成比例，并建立技能费流水表。
+// 新列都是 NOT NULL DEFAULT 零值：旧技能保持公开可读、不收技能费。
+func migrateSealedSkills(tx *gorm.DB) error {
+	for _, field := range []string{"Sealed", "FeeMicrocredits", "SharePartner", "ShareBasisPoints"} {
+		if tx.Migrator().HasColumn(&model.Skill{}, field) {
+			continue
+		}
+		if err := tx.Migrator().AddColumn(&model.Skill{}, field); err != nil {
+			return err
+		}
+	}
+	return tx.AutoMigrate(&model.SkillUsageRecord{})
 }
 
 func applyGotoccSchemaMigrations(tx *gorm.DB) error {

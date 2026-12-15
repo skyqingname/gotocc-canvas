@@ -78,9 +78,13 @@ func (s *Service) TeamWorkspaceTask(actorID, teamID string, req CreateTaskReques
 		context["source"] = source
 	}
 	const outputBudget = 1024
-	req.Input = map[string]any{"mode": "text", "prompt": req.Prompt, "maxOutputTokens": outputBudget, "config": map[string]any{"channelId": stringValue(config["channelId"]), "model": stringValue(config["model"]), "priceTierId": stringValue(config["priceTierId"])}, "textHistory": req.Input["textHistory"], "metadata": context, "textOptions": map[string]any{"maxOutputTokens": outputBudget, "stream": options["stream"], "thinkingLevel": options["thinkingLevel"]}}
+	textInput := map[string]any{"mode": "text", "prompt": req.Prompt, "maxOutputTokens": outputBudget, "config": map[string]any{"channelId": stringValue(config["channelId"]), "model": stringValue(config["model"]), "priceTierId": stringValue(config["priceTierId"])}, "textHistory": req.Input["textHistory"], "metadata": context, "textOptions": map[string]any{"maxOutputTokens": outputBudget, "stream": options["stream"], "thinkingLevel": options["thinkingLevel"]}}
+	if sealedSkillID, sealed := req.Input[sealedSkillInputKey]; sealed {
+		textInput[sealedSkillInputKey] = sealedSkillID
+	}
+	req.Input = textInput
 	req.ProjectID = ""
-	prepared := &creationTaskPreparation{}
+	prepared := &creationTaskPreparation{sealedSkillAllowed: true}
 	req.creationPrepare = prepared
 	task, err := s.CreateTask(actorID, req)
 	if err != nil {
@@ -91,9 +95,9 @@ func (s *Service) TeamWorkspaceTask(actorID, teamID string, req CreateTaskReques
 		return nil, BadAuthRequest("模型不支持团队积分封顶")
 	}
 	if quoteOnly {
-		return map[string]int64{"maxChargeMicrocredits": order.AmountMicrocredits}, nil
+		return map[string]int64{"maxChargeMicrocredits": billingOrderMaxCharge(order)}, nil
 	}
-	if order.AmountMicrocredits > *req.MaxChargeMicrocredits {
+	if billingOrderMaxCharge(order) > *req.MaxChargeMicrocredits {
 		return nil, teamError(409, "team_text_quote_changed", "当前报价超过已确认上限，请重新报价")
 	}
 	var input map[string]any
@@ -112,6 +116,11 @@ func (s *Service) TeamWorkspaceTask(actorID, teamID string, req CreateTaskReques
 	task.AuthorizedChargeMicrocredits = order.AmountMicrocredits
 	order.TaskID, order.IdempotencyKey, order.TeamID, order.MembershipID = id, "task:"+id, teamID, member.ID
 	order.Scene, order.BillingAccountID, order.ChargeLimitSet, order.ChargeLimitMicrocredits = "team_text", model.TeamMemberCreditAccountID(member.ID), true, order.AmountMicrocredits
+	if fee := order.SealedSkillFeeOrder; fee != nil {
+		// 技能费和模型费走同一个成员计费账户，同样按报价封顶。
+		fee.TeamID, fee.MembershipID = teamID, member.ID
+		fee.Scene, fee.BillingAccountID, fee.ChargeLimitSet, fee.ChargeLimitMicrocredits = "team_text", model.TeamMemberCreditAccountID(member.ID), true, fee.AmountMicrocredits
+	}
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		return nil, err

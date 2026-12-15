@@ -58,10 +58,12 @@ type BillingOrder struct {
 	// 仅管理端列表填充，不入库。
 	UserDisplayName string `json:"userDisplayName,omitempty" gorm:"-"`
 	UserAccount     string `json:"userAccount,omitempty" gorm:"-"`
-	IdempotencyKey  string `json:"idempotencyKey" gorm:"size:160;uniqueIndex:idx_billing_user_idempotency,priority:2"`
-	TaskID          string `json:"taskId,omitempty" gorm:"index;size:36"`
-	ChannelID       string `json:"channelId" gorm:"index;size:36"`
-	ChannelModelID  string `json:"channelModelId" gorm:"index;size:36"`
+	// SealedSkillFeeOrder 是和本订单在同一事务里冻结的技能费订单，只在下单时传递，不入库。
+	SealedSkillFeeOrder *BillingOrder `json:"-" gorm:"-"`
+	IdempotencyKey      string        `json:"idempotencyKey" gorm:"size:160;uniqueIndex:idx_billing_user_idempotency,priority:2"`
+	TaskID              string        `json:"taskId,omitempty" gorm:"index;size:36"`
+	ChannelID           string        `json:"channelId" gorm:"index;size:36"`
+	ChannelModelID      string        `json:"channelModelId" gorm:"index;size:36"`
 	// PriceTierID/Version 记录任务实际命中的规格档；金额字段仍是不可变结算快照。
 	PriceTierID           string `json:"priceTierId,omitempty" gorm:"index;size:36"`
 	PriceTierVersion      int64  `json:"priceTierVersion"`

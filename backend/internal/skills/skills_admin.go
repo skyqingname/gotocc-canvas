@@ -50,6 +50,7 @@ type AdminSkillInfoRequest struct {
 	MarkdownURL   string               `json:"markdownUrl"`
 	ShowcaseMedia []SkillShowcaseMedia `json:"showcaseMedia"`
 	ExtraInfo     string               `json:"extraInfo"`
+	SkillSealing
 }
 
 type AdminSkillPackageEditResult struct {
@@ -167,7 +168,7 @@ func (s *Service) AdminUpdateSkillInfo(actor *model.User, id string, req AdminSk
 	markdownURL := strings.TrimSpace(req.MarkdownURL)
 	// 内置技能的 markdownUrl 是包内相对路径；未改动时保留原值，不按外链校验。
 	keepMarkdownURL := markdownURL == skill.MarkdownURL
-	mutation := SkillMutationRequest{SkillName: req.SkillName, Description: req.Description, Tag: req.Tag, MarkdownURL: markdownURL, ShowcaseMedia: req.ShowcaseMedia, ExtraInfo: req.ExtraInfo}
+	mutation := SkillMutationRequest{SkillName: req.SkillName, Description: req.Description, Tag: req.Tag, MarkdownURL: markdownURL, ShowcaseMedia: req.ShowcaseMedia, ExtraInfo: req.ExtraInfo, SkillSealing: req.SkillSealing}
 	if keepMarkdownURL {
 		mutation.MarkdownURL = ""
 	}
@@ -182,6 +183,8 @@ func (s *Service) AdminUpdateSkillInfo(actor *model.User, id string, req AdminSk
 	if err := s.repo.UpdateSkillFields(skill.ID, map[string]any{
 		"name": normalized.SkillName, "description": normalized.Description, "tag": normalized.Tag,
 		"markdown_url": normalized.MarkdownURL, "showcase_media_json": mediaJSON, "extra_info": normalized.ExtraInfo,
+		"sealed": normalized.Sealed, "fee_microcredits": normalized.FeeMicrocredits,
+		"share_partner": normalized.SharePartner, "share_basis_points": normalized.ShareBasisPoints,
 		"admin_info_edited_at": now, "updated_at": now,
 	}); err != nil {
 		return nil, err

@@ -81,8 +81,9 @@ func (r *Repository) Skills(filter SkillListFilter) ([]model.Skill, int64, error
 	}
 	if filter.Search != "" {
 		pattern := "%" + strings.ToLower(filter.Search) + "%"
+		// 封装技能的正文不参与搜索，避免用关键词逐字试探出正文。
 		query = query.Joins("LEFT JOIN users skill_owners ON skill_owners.id = skills.owner_id").
-			Where("lower(skills.name) LIKE ? OR lower(skills.description) LIKE ? OR lower(skills.instruction) LIKE ? OR lower(skills.extra_info) LIKE ? OR lower(skills.author_name) LIKE ? OR lower(skill_owners.display_name) LIKE ? OR lower(skill_owners.username) LIKE ?", pattern, pattern, pattern, pattern, pattern, pattern, pattern)
+			Where("lower(skills.name) LIKE ? OR lower(skills.description) LIKE ? OR (skills.sealed = ? AND lower(skills.instruction) LIKE ?) OR lower(skills.extra_info) LIKE ? OR lower(skills.author_name) LIKE ? OR lower(skill_owners.display_name) LIKE ? OR lower(skill_owners.username) LIKE ?", pattern, pattern, false, pattern, pattern, pattern, pattern, pattern)
 	}
 	if filter.Tag != "" {
 		query = query.Where("skills.tag = ?", filter.Tag)

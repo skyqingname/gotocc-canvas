@@ -45,6 +45,8 @@ type (
 	SkillRecommendationItem               = skills.SkillRecommendationItem
 	SkillRecommendationInstallRequest     = skills.SkillRecommendationInstallRequest
 	SkillRecommendationInstallResult      = skills.SkillRecommendationInstallResult
+	SkillSealing                          = skills.SkillSealing
+	SealedSkillItem                       = skills.SealedSkillItem
 )
 
 func (s *Service) DiscoverGitHubSkills(ctx context.Context, userID string, req SkillGitHubDiscoverRequest) (*SkillGitHubDiscovery, error) {
@@ -82,6 +84,11 @@ func (s *Service) Skills(userID string, req SkillListRequest) (*SkillList, error
 
 func (s *Service) AddedSkills(userID string) ([]AddedSkillReference, error) {
 	return s.skillDomain().AddedSkills(userID)
+}
+
+// SealedSkills 是 GET /skills/sealed 的封装技能目录；开放接口的技能列表也调用它。
+func (s *Service) SealedSkills(userID string) ([]SealedSkillItem, error) {
+	return s.skillDomain().SealedSkills(userID)
 }
 
 func (s *Service) SkillLibraryCategories(userID string, scope string) (*SkillLibraryCategoryList, error) {

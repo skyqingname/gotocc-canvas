@@ -192,6 +192,11 @@ type Skill struct {
 	ExtraInfo         string     `json:"extraInfo" gorm:"type:text"`
 	InitialLikeCount  int64      `json:"initialLikeCount"`
 	InitialAddedCount int64      `json:"initialAddedCount"`
+	// Sealed 标记封装技能：正文只在服务端注入，非管理员读不到正文和文件；技能费、分成方和分成比例由管理员配置。
+	Sealed           bool   `json:"sealed" gorm:"not null;default:false"`
+	FeeMicrocredits  int64  `json:"feeMicrocredits" gorm:"not null;default:0"`
+	SharePartner     string `json:"sharePartner" gorm:"size:120;not null;default:''"`
+	ShareBasisPoints int64  `json:"shareBasisPoints" gorm:"not null;default:0"`
 	// AdminInfoEditedAt / AdminContentEditedAt 记录管理员最近一次修改基本信息 / 文件内容的时间（Schema 83）。
 	// 内置技能启动同步不再覆盖管理员改过的部分；GitHub 同步在 AdminInfoEditedAt 非空时保留名称和简介。
 	AdminInfoEditedAt    *time.Time `json:"adminInfoEditedAt"`
@@ -222,6 +227,26 @@ type SkillFile struct {
 	Size           int64     `json:"size"`
 	SHA256         string    `json:"sha256" gorm:"size:64"`
 	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// SkillUsageRecord 是封装技能费结算成功后写下的流水，按月汇总给分成方对账。
+// 技能名、分成方和分成比例取结算当时的值，后台改配置不影响已结算的流水；退款不写流水。
+type SkillUsageRecord struct {
+	ID                string    `json:"id" gorm:"primaryKey;size:36"`
+	SkillID           string    `json:"skillId" gorm:"size:36;index"`
+	SkillName         string    `json:"skillName" gorm:"size:80"`
+	SkillVersionID    string    `json:"skillVersionId" gorm:"size:36"`
+	UserID            string    `json:"userId" gorm:"size:36;index"`
+	TaskID            string    `json:"taskId" gorm:"size:36;uniqueIndex"`
+	BillingOrderID    string    `json:"billingOrderId" gorm:"size:36;index"`
+	LogicalModelID    string    `json:"logicalModelId" gorm:"size:36"`
+	ModelCode         string    `json:"modelCode" gorm:"size:120"`
+	Source            string    `json:"source" gorm:"size:16"`
+	FeeMicrocredits   int64     `json:"feeMicrocredits"`
+	SharePartner      string    `json:"sharePartner" gorm:"size:120"`
+	ShareBasisPoints  int64     `json:"shareBasisPoints"`
+	ShareMicrocredits int64     `json:"shareMicrocredits"`
+	CreatedAt         time.Time `json:"createdAt" gorm:"index"`
 }
 
 // SkillLibraryCategory separates a user's library taxonomy from Skill.Tag,

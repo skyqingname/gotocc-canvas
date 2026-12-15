@@ -108,7 +108,7 @@ func (s *Service) openTextModel(user *model.User, value string) (*OpenTextModel,
 
 // CreateOpenTextTask 建一条封装技能文本任务。输入结构与网页创作页文本模式对系统模型提交的一致
 // （generation-task.ts 的 backendGenerationTaskInput）：渠道、协议、价格档由 CreateTask 按 channelId + 模型代码在服务端重建；
-// 另加 sealedSkillId、metadata.source = "cli"，且不流式。
+// 另加 sealedSkillId、metadata.source = "cli"；流式与否和网页默认一致，由后端按模型能力决定。
 func (s *Service) CreateOpenTextTask(user *model.User, req OpenTextRequest, traceID, requestID string) (*OpenTextTaskCreated, error) {
 	skillID := strings.TrimSpace(req.Skill)
 	if skillID == "" {
@@ -132,7 +132,6 @@ func (s *Service) CreateOpenTextTask(user *model.User, req OpenTextRequest, trac
 			"prompt":          req.Input,
 			"config":          map[string]any{"channelId": selected.channelID, "model": selected.Code},
 			"textHistory":     history,
-			"textOptions":     map[string]any{"stream": false},
 			"referenceImages": []any{},
 			"referenceVideos": []any{},
 			"referenceAudios": []any{},

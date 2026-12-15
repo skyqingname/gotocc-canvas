@@ -207,6 +207,21 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"skills": skills})
 	})
 
+	// 封装技能目录：登录用户不用先加入技能库就能在文本任务里选用；只给名称、简介、技能费、作者和封面。
+	r.GET("/skills/sealed", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		skills, err := svc.SealedSkills(user.ID)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, skills)
+	})
+
 	r.GET("/skills/:id", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {

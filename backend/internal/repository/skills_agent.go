@@ -61,8 +61,13 @@ func (r *Repository) AgentSkillCatalogRows(userID string) ([]AgentSkillCatalogRo
 func (r *Repository) installedAgentSkills(userID string) *gorm.DB {
 	return r.db.Model(&model.Skill{}).
 		Joins("LEFT JOIN user_skill_states ON user_skill_states.skill_id = skills.id AND user_skill_states.user_id = ?", userID).
-		Scopes(readableSkills).
+		Scopes(readableSkills, unsealedSkills).
 		Where("skills.owner_id = ? OR (user_skill_states.added = ? AND skills.is_private = ?)", userID, true, false)
+}
+
+// unsealedSkills 把封装技能排除在 Agent、短剧和电商的目录、点名和固定之外：封装技能只走服务端注入的文本任务。
+func unsealedSkills(db *gorm.DB) *gorm.DB {
+	return db.Where("skills.sealed = ?", false)
 }
 
 func (r *Repository) AgentAutoSkillVersions(userID string, limit int) (map[string]string, error) {
@@ -94,7 +99,7 @@ func (r *Repository) AgentSkillCatalogRowsByIDs(userID string, ids []string) ([]
 	err := r.db.Model(&model.Skill{}).
 		Select(agentSkillCatalogColumns).
 		Joins("LEFT JOIN user_skill_states ON user_skill_states.skill_id = skills.id AND user_skill_states.user_id = ?", userID).
-		Scopes(readableSkills).Where("skills.id IN ?", ids).
+		Scopes(readableSkills, unsealedSkills).Where("skills.id IN ?", ids).
 		Where("skills.owner_id = ? OR skills.is_private = ?", userID, false).
 		Scan(&rows).Error
 	return rows, err
@@ -115,6 +120,7 @@ func (r *Repository) MarketSkillCatalogRows(userID string, limit int) ([]AgentSk
 		Joins("LEFT JOIN user_skill_states ON user_skill_states.skill_id = skills.id AND user_skill_states.user_id = ?", userID).
 		Where("skills.status = ? AND skills.is_private = ? AND skills.owner_id <> ?", 1, false, userID).
 		Where("COALESCE(user_skill_states.added, ?) = ?", false, false).
+		Scopes(unsealedSkills).
 		Order("skills.sort_weight DESC").Order("skills.id ASC").
 		Limit(limit).
 		Scan(&rows).Error
