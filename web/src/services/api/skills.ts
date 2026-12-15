@@ -81,12 +81,29 @@ export type Skill = {
     libraryCategoryId?: string;
     /** 已安装或自建技能的 Agent 使用方式：auto 可被 Agent 自动发现，manual 只在点名或固定时使用。 */
     agentMode?: SkillAgentMode;
+    /** 封装技能：非管理员看不到正文和文件，只能在创作页文本模式按次付费使用。 */
+    sealed: boolean;
+    /** 每次调用的技能费（微积分）。 */
+    feeMicrocredits: number;
+    /** 分成方与分成比例（万分比）只返回给管理员。 */
+    sharePartner?: string;
+    shareBasisPoints?: number;
 };
 
 export type SkillAgentMode = "auto" | "manual";
 
+/** GET /skills/sealed：当前用户可直接使用的封装技能，不需要先加入技能库。 */
+export type SealedSkill = {
+    skillId: string;
+    skillName: string;
+    description: string;
+    feeMicrocredits: number;
+    authorName: string;
+    coverUrl?: string;
+};
+
 /** /skills/added 只返回运行时目录需要的引用字段，不携带编辑器和同步详情。 */
-export type AddedSkillReference = Pick<Skill, "skillId" | "skillName" | "description" | "versionId" | "version" | "tag" | "isLike" | "isAdded" | "isOwner" | "libraryCategoryId" | "agentMode">;
+export type AddedSkillReference = Pick<Skill, "skillId" | "skillName" | "description" | "versionId" | "version" | "tag" | "isLike" | "isAdded" | "isOwner" | "libraryCategoryId" | "agentMode" | "sealed">;
 
 /** 按行业推荐的内置技能（GET /skills/recommendations）。 */
 export type SkillRecommendationItem = {
@@ -188,6 +205,10 @@ export type SkillMutationInput = {
     markdownUrl: string;
     showcaseMedia: SkillShowcaseMedia[];
     extraInfo: string;
+    sealed: boolean;
+    feeMicrocredits: number;
+    sharePartner: string;
+    shareBasisPoints: number;
 };
 
 export type SkillPackageFile = {
@@ -258,6 +279,11 @@ export function setSkillLibraryCategory(skillId: string, categoryId: string) {
 
 export function getSkill(id: string) {
     return withSkillLibraryAccess(() => http.get<{ skill: Skill }>(`/skills/${encodeURIComponent(id)}`));
+}
+
+/** 创作页文本模式的封装技能目录；团队空间的文本创作同样可用，不走个人技能库权限。 */
+export function listSealedSkills(signal?: AbortSignal) {
+    return http.get<SealedSkill[]>("/skills/sealed", { signal });
 }
 
 /** 登录用户可读取场景预设目录。 */
@@ -344,6 +370,8 @@ function normalizeAddedSkillReference(skill: AddedSkillReference): Skill {
         isOwner: skill.isOwner,
         libraryCategoryId: skill.libraryCategoryId || "",
         agentMode: skill.agentMode,
+        sealed: skill.sealed,
+        feeMicrocredits: 0,
     };
 }
 

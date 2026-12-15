@@ -1,4 +1,4 @@
-import { App, Button, Form, Input } from "antd";
+import { App, Button, Form, Input, InputNumber } from "antd";
 import { AppDrawer } from "@/components/ui/product/app-drawer";
 import { Select } from "@/components/ui/base/select";
 import { Switch } from "@/components/ui/base/switch";
@@ -11,7 +11,8 @@ import { navigateToSettings } from "@/lib/settings-navigation";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { createSkill, updateSkill, type Skill, type SkillMutationInput, type SkillShowcaseMedia } from "@/services/api/skills";
 
-type SkillFormValues = Omit<SkillMutationInput, "isPrivate"> & { is_public: boolean };
+/** 技能费按积分、分成比例按百分比填写，保存时换算成微积分和万分比。 */
+type SkillFormValues = Omit<SkillMutationInput, "isPrivate" | "feeMicrocredits" | "shareBasisPoints"> & { is_public: boolean; feeCredits: number; sharePercent: number };
 
 /** 后台基本信息：不含正文和公开状态。 */
 export type SkillInfoInput = Omit<SkillMutationInput, "instruction" | "isPrivate">;
@@ -61,6 +62,10 @@ export function SkillEditorDrawer({
             markdownUrl: skill?.markdownUrl || skill?.sourceUrl || "",
             showcaseMedia: skill?.showcaseMedia || [],
             extraInfo: skill?.extraInfo || "",
+            sealed: skill ? skill.sealed : false,
+            feeCredits: skill ? skill.feeMicrocredits / 1_000_000 : 0,
+            sharePartner: skill?.sharePartner ?? "",
+            sharePercent: (skill?.shareBasisPoints ?? 0) / 100,
         });
         setDirty(false);
     }, [form, open, skill]);
@@ -85,10 +90,25 @@ export function SkillEditorDrawer({
                 markdownUrl: values.markdownUrl || "",
                 showcaseMedia: (values.showcaseMedia || []).map((item) => ({ ...item, showcaseUri: item.showcaseUri || "" })),
                 extraInfo: values.extraInfo || "",
+                sealed: values.sealed,
+                feeMicrocredits: Math.round(values.feeCredits * 1_000_000),
+                sharePartner: values.sharePartner.trim(),
+                shareBasisPoints: Math.round(values.sharePercent * 100),
             };
             const result =
                 admin && skill
-                    ? await admin.save(skill.skillId, { skillName: input.skillName, description: input.description, tag: input.tag, markdownUrl: input.markdownUrl, showcaseMedia: input.showcaseMedia, extraInfo: input.extraInfo })
+                    ? await admin.save(skill.skillId, {
+                          skillName: input.skillName,
+                          description: input.description,
+                          tag: input.tag,
+                          markdownUrl: input.markdownUrl,
+                          showcaseMedia: input.showcaseMedia,
+                          extraInfo: input.extraInfo,
+                          sealed: input.sealed,
+                          feeMicrocredits: input.feeMicrocredits,
+                          sharePartner: input.sharePartner,
+                          shareBasisPoints: input.shareBasisPoints,
+                      })
                     : skill
                       ? await updateSkill(skill.skillId, input)
                       : await createSkill(input);
@@ -229,6 +249,21 @@ export function SkillEditorDrawer({
                     ) : null}
                 </div>
 
+                <Form.Item name="sealed" label="封装" valuePropName="checked" extra="封装后其他用户看不到正文和文件，只能在创作页文本模式选用并按次付费；技能需保持公开，不进 Agent、短剧和电商。">
+                    <Switch checkedChildren="封装" unCheckedChildren="不封装" />
+                </Form.Item>
+                <div className="grid gap-x-4 sm:grid-cols-3">
+                    <Form.Item name="feeCredits" label="每次技能费（积分）" rules={[{ required: true, message: "请填写技能费" }]}>
+                        <InputNumber className="w-full" min={0} step={0.1} precision={6} />
+                    </Form.Item>
+                    <Form.Item name="sharePartner" label="分成方" rules={[{ max: 120, message: "最多 120 个字符" }]}>
+                        <Input maxLength={120} placeholder="供应商名称" autoComplete="off" />
+                    </Form.Item>
+                    <Form.Item name="sharePercent" label="分成比例（%）" rules={[{ required: true, message: "请填写分成比例" }]}>
+                        <InputNumber className="w-full" min={0} max={100} step={0.5} precision={2} suffix="%" />
+                    </Form.Item>
+                </div>
+
                 <Form.List name="showcaseMedia">
                     {(fields, { add, remove }) => (
                         <section aria-labelledby="skill-media-title">
@@ -293,7 +328,7 @@ export function SkillEditorDrawer({
 }
 
 function adminInfoNotice(skill: Skill | null) {
-    const base = "这里只修改名称、简介、分类和展示信息；正文与附属文件请在技能工作台中编辑。公开状态由作者决定，不在后台修改。";
+    const base = "这里只修改名称、简介、分类、展示信息和封装收费；正文与附属文件请在技能工作台中编辑。公开状态由作者决定，不在后台修改。";
     if (skill?.sourceType === "builtin") return `${base}保存后，系统升级时不再用内置版本覆盖这些信息。`;
     if (skill?.sourceType === "github") return `${base}保存后，GitHub 同步不再覆盖名称和简介，文件内容仍以仓库为准。`;
     return base;

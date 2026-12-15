@@ -31,6 +31,8 @@ export type CreationMessage = {
     attachments?: CreationAttachment[];
     references?: CreationReference[];
     settings?: CreationSettings;
+    /** 文本消息选用的封装技能；重试和重新编辑时恢复同一技能。只存 ID 和名称，不含正文。 */
+    sealedSkill?: { skillId: string; skillName: string };
     taskIds?: string[];
     clientOperationId?: string;
     retryOf?: string;

@@ -4,7 +4,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { useTranslation } from "react-i18next";
 
 import { listAddedSkills, type Skill } from "@/services/api/skills";
-import { SKILL_RUNTIME_PROFILES, type SkillRuntimeProfile } from "@/services/skill-runtime";
+import { isRuntimeSkill, SKILL_RUNTIME_PROFILES, type SkillRuntimeProfile } from "@/services/skill-runtime";
 import { Select } from "@/components/ui/base/select";
 
 export function useSkillRuntimeCatalog() {
@@ -22,7 +22,7 @@ export function useSkillRuntimeCatalog() {
         let cancelled = false;
         listAddedSkills()
             .then((result) => {
-                if (!cancelled) setSkills(result.skills.filter((skill) => skill.isAdded));
+                if (!cancelled) setSkills(result.skills.filter(isRuntimeSkill));
             })
             .catch(() => {
                 if (!cancelled) setSkills([]);

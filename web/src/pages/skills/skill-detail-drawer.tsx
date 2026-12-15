@@ -10,7 +10,7 @@ import { Fragment, useEffect, useMemo, useState, type MouseEvent, type ReactNode
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { formatSkillCount, formatSkillDate, skillCategoryLabel } from "@/pages/skills/skill-catalog";
+import { formatSkillCount, formatSkillDate, sealedSkillLabel, skillCategoryLabel } from "@/pages/skills/skill-catalog";
 import { useSkillAdministrationAccess } from "@/lib/skill-access";
 import { splitSkillFrontmatter, type SkillFrontmatter } from "@/pages/skills/skill-frontmatter";
 import { SkillShowcaseCover } from "@/pages/skills/skill-showcase-cover";
@@ -44,6 +44,8 @@ export function SkillDetailModal({
     const isAdmin = useSkillAdministrationAccess();
     const canManage = isAdmin && skill?.isOwner;
     const canSync = isAdmin && skill?.sourceType === "github" && (skill.isOwner || (skill.source === 3 && skill.ownerUid === "yingce-system"));
+    // 封装技能对非管理员不开放文件浏览、预览和原始文件下载，后端也会拒绝这些请求。
+    const filesHidden = Boolean(skill?.sealed) && !isAdmin;
     const [files, setFiles] = useState<SkillPackageFile[]>([]);
     const [filesLoading, setFilesLoading] = useState(false);
     const [filesError, setFilesError] = useState("");
@@ -55,7 +57,7 @@ export function SkillDetailModal({
     const [pathFilter, setPathFilter] = useState("");
 
     useEffect(() => {
-        if (!skill) {
+        if (!skill || filesHidden) {
             setFiles([]);
             setContent(null);
             return;
@@ -82,10 +84,10 @@ export function SkillDetailModal({
         return () => {
             cancelled = true;
         };
-    }, [skill?.skillId, skill?.versionId]);
+    }, [filesHidden, skill?.skillId, skill?.versionId]);
 
     useEffect(() => {
-        if (!skill || !activePath) {
+        if (!skill || !activePath || filesHidden) {
             setContent(null);
             return;
         }
@@ -107,7 +109,7 @@ export function SkillDetailModal({
         return () => {
             cancelled = true;
         };
-    }, [activePath, skill?.skillId, skill?.versionId]);
+    }, [activePath, filesHidden, skill?.skillId, skill?.versionId]);
 
     useEffect(() => {
         setPreviewMode("preview");
@@ -126,7 +128,7 @@ export function SkillDetailModal({
     const workbenchLabel = skill?.sourceType === "github" ? "作者工作台" : "编辑";
 
     return (
-        <AppModal className="skill-package-modal" open={Boolean(skill)} width="82vw" footer={null} destroyOnHidden onCancel={onClose} flush styles={{ container: { height: "82vh" }, body: { height: "100%" } }}>
+        <AppModal className="skill-package-modal" open={Boolean(skill)} width="82vw" footer={null} destroyOnHidden onCancel={onClose} flush styles={{ container: { height: filesHidden ? undefined : "82vh" }, body: { height: "100%" } }}>
             {skill ? (
                 <div className="skill-package-shell">
                     <header className="skill-package-header">
@@ -140,6 +142,12 @@ export function SkillDetailModal({
                                 <span>v{skill.version || "1"}</span>
                                 <span aria-hidden="true">/</span>
                                 <span>更新于 {formatSkillDate(skill.updatedAt)}</span>
+                                {skill.sealed ? (
+                                    <>
+                                        <span aria-hidden="true">/</span>
+                                        <span>{sealedSkillLabel(skill.feeMicrocredits)}</span>
+                                    </>
+                                ) : null}
                                 {skill.sourceType === "github" && skill.sourceUrl ? (
                                     <>
                                         <span aria-hidden="true">/</span>
@@ -190,99 +198,101 @@ export function SkillDetailModal({
                         </div>
                     </header>
 
-                    <div className="skill-package-workspace">
-                        <aside className="skill-package-sidebar" aria-label="技能文件">
-                            <div className="skill-package-sidebar-summary">
-                                <span>
-                                    <FileArchive className="size-3.5" />
-                                    {skill.fileCount || files.length} 个文件
-                                </span>
-                                <span>{formatBytes(skill.totalBytes)}</span>
-                            </div>
-                            <Input allowClear size="small" value={pathFilter} onChange={(event) => setPathFilter(event.target.value)} placeholder="筛选文件…" prefix={<File className="size-3.5 text-foreground/30" />} />
-                            <div className="skill-package-tree thin-scrollbar">
-                                {filesLoading || loading ? (
-                                    <Skeleton active title={false} paragraph={{ rows: 10 }} />
-                                ) : filesError ? (
-                                    <div className="skill-package-empty">{filesError}</div>
-                                ) : treeData.length ? (
-                                    <Tree
-                                        blockNode
-                                        showIcon
-                                        showLine={false}
-                                        defaultExpandAll
-                                        expandAction="click"
-                                        selectedKeys={activePath ? [activePath] : []}
-                                        treeData={treeData}
-                                        switcherIcon={({ expanded, isLeaf }) => (isLeaf ? null : <ChevronRight aria-hidden="true" className={`skill-package-tree-chevron size-3.5 ${expanded ? "is-expanded" : ""}`} />)}
-                                        onSelect={(keys, info) => {
-                                            if (!info.node.children?.length && keys[0]) setActivePath(String(keys[0]));
-                                        }}
-                                    />
-                                ) : (
-                                    <div className="skill-package-empty">没有匹配文件</div>
-                                )}
-                            </div>
-                            <div className="skill-package-sidebar-footer">
-                                <span className="inline-flex items-center gap-1">
-                                    <Users className="size-3.5" />
-                                    {formatSkillCount(skill.addedCount)} 人加入
-                                </span>
-                                <span>{skill.isPrivate ? "仅自己可见" : "公开"}</span>
-                            </div>
-                        </aside>
+                    {filesHidden ? null : (
+                        <div className="skill-package-workspace">
+                            <aside className="skill-package-sidebar" aria-label="技能文件">
+                                <div className="skill-package-sidebar-summary">
+                                    <span>
+                                        <FileArchive className="size-3.5" />
+                                        {skill.fileCount || files.length} 个文件
+                                    </span>
+                                    <span>{formatBytes(skill.totalBytes)}</span>
+                                </div>
+                                <Input allowClear size="small" value={pathFilter} onChange={(event) => setPathFilter(event.target.value)} placeholder="筛选文件…" prefix={<File className="size-3.5 text-foreground/30" />} />
+                                <div className="skill-package-tree thin-scrollbar">
+                                    {filesLoading || loading ? (
+                                        <Skeleton active title={false} paragraph={{ rows: 10 }} />
+                                    ) : filesError ? (
+                                        <div className="skill-package-empty">{filesError}</div>
+                                    ) : treeData.length ? (
+                                        <Tree
+                                            blockNode
+                                            showIcon
+                                            showLine={false}
+                                            defaultExpandAll
+                                            expandAction="click"
+                                            selectedKeys={activePath ? [activePath] : []}
+                                            treeData={treeData}
+                                            switcherIcon={({ expanded, isLeaf }) => (isLeaf ? null : <ChevronRight aria-hidden="true" className={`skill-package-tree-chevron size-3.5 ${expanded ? "is-expanded" : ""}`} />)}
+                                            onSelect={(keys, info) => {
+                                                if (!info.node.children?.length && keys[0]) setActivePath(String(keys[0]));
+                                            }}
+                                        />
+                                    ) : (
+                                        <div className="skill-package-empty">没有匹配文件</div>
+                                    )}
+                                </div>
+                                <div className="skill-package-sidebar-footer">
+                                    <span className="inline-flex items-center gap-1">
+                                        <Users className="size-3.5" />
+                                        {formatSkillCount(skill.addedCount)} 人加入
+                                    </span>
+                                    <span>{skill.isPrivate ? "仅自己可见" : "公开"}</span>
+                                </div>
+                            </aside>
 
-                        <main className="skill-package-preview">
-                            <div className="skill-package-preview-toolbar">
-                                <div className="min-w-0 flex-1 truncate font-mono text-xs text-foreground/58">{activePath || "请选择文件"}</div>
-                                {canPreviewMarkdown ? (
-                                    <SegmentedControl
-                                        size="sm"
-                                        value={previewMode}
-                                        onChange={(value) => setPreviewMode(value as PreviewMode)}
-                                        options={[
-                                            {
-                                                value: "preview",
-                                                label: (
-                                                    <span className="inline-flex items-center gap-1">
-                                                        <FileText className="size-3.5" />
-                                                        预览
-                                                    </span>
-                                                ),
-                                            },
-                                            {
-                                                value: "source",
-                                                label: (
-                                                    <span className="inline-flex items-center gap-1">
-                                                        <Code2 className="size-3.5" />
-                                                        源码
-                                                    </span>
-                                                ),
-                                            },
-                                        ]}
-                                    />
-                                ) : null}
-                                {activePath ? (
-                                    <Tooltip title="打开原始文件">
-                                        <a className="skill-package-raw-link" href={skillFileRawURL(skill.skillId, activePath)} target="_blank" rel="noreferrer" aria-label="打开原始文件">
-                                            <ExternalLink className="size-4" />
-                                        </a>
-                                    </Tooltip>
-                                ) : null}
-                            </div>
-                            <div className="skill-package-preview-body thin-scrollbar">
-                                {contentLoading ? (
-                                    <Skeleton active paragraph={{ rows: 18 }} />
-                                ) : contentError ? (
-                                    <div className="skill-package-empty">{contentError}</div>
-                                ) : content && selectedFile ? (
-                                    <SkillFilePreview skill={skill} file={selectedFile} content={content} mode={previewMode} filePaths={filePaths} onNavigate={setActivePath} />
-                                ) : (
-                                    <div className="skill-package-empty">从左侧选择一个文件</div>
-                                )}
-                            </div>
-                        </main>
-                    </div>
+                            <main className="skill-package-preview">
+                                <div className="skill-package-preview-toolbar">
+                                    <div className="min-w-0 flex-1 truncate font-mono text-xs text-foreground/58">{activePath || "请选择文件"}</div>
+                                    {canPreviewMarkdown ? (
+                                        <SegmentedControl
+                                            size="sm"
+                                            value={previewMode}
+                                            onChange={(value) => setPreviewMode(value as PreviewMode)}
+                                            options={[
+                                                {
+                                                    value: "preview",
+                                                    label: (
+                                                        <span className="inline-flex items-center gap-1">
+                                                            <FileText className="size-3.5" />
+                                                            预览
+                                                        </span>
+                                                    ),
+                                                },
+                                                {
+                                                    value: "source",
+                                                    label: (
+                                                        <span className="inline-flex items-center gap-1">
+                                                            <Code2 className="size-3.5" />
+                                                            源码
+                                                        </span>
+                                                    ),
+                                                },
+                                            ]}
+                                        />
+                                    ) : null}
+                                    {activePath ? (
+                                        <Tooltip title="打开原始文件">
+                                            <a className="skill-package-raw-link" href={skillFileRawURL(skill.skillId, activePath)} target="_blank" rel="noreferrer" aria-label="打开原始文件">
+                                                <ExternalLink className="size-4" />
+                                            </a>
+                                        </Tooltip>
+                                    ) : null}
+                                </div>
+                                <div className="skill-package-preview-body thin-scrollbar">
+                                    {contentLoading ? (
+                                        <Skeleton active paragraph={{ rows: 18 }} />
+                                    ) : contentError ? (
+                                        <div className="skill-package-empty">{contentError}</div>
+                                    ) : content && selectedFile ? (
+                                        <SkillFilePreview skill={skill} file={selectedFile} content={content} mode={previewMode} filePaths={filePaths} onNavigate={setActivePath} />
+                                    ) : (
+                                        <div className="skill-package-empty">从左侧选择一个文件</div>
+                                    )}
+                                </div>
+                            </main>
+                        </div>
+                    )}
                 </div>
             ) : null}
         </AppModal>
