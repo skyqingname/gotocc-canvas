@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"yingce/backend/internal/model"
+
 	"gorm.io/gorm"
 )
 
@@ -15,7 +17,9 @@ type gotoccSchemaMigration schemaMigration
 func (gotoccSchemaMigration) TableName() string { return "gotocc_schema_migrations" }
 
 // gotoccSchemaMigrations 是自有发行的迁移序列，版本号从 1 递增，只追加不改写。
-var gotoccSchemaMigrations = []migration{}
+var gotoccSchemaMigrations = []migration{
+	{version: 2, name: "user_api_keys", checksum: "sha256:gotocc-user-api-keys-v2-20261215", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.UserAPIKey{}) }},
+}
 
 func applyGotoccSchemaMigrations(tx *gorm.DB) error {
 	if err := tx.AutoMigrate(&gotoccSchemaMigration{}); err != nil {
