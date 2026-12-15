@@ -18,23 +18,26 @@ import (
 )
 
 type canvasGenerationInput struct {
-	Mode             string                 `json:"mode"`
-	Prompt           string                 `json:"prompt"`
-	Config           providerConfig         `json:"config"`
-	ReferenceImages  []providerMedia        `json:"referenceImages"`
-	ReferenceVideos  []providerMedia        `json:"referenceVideos"`
-	ReferenceAudios  []providerMedia        `json:"referenceAudios"`
-	TextHistory      []providerTextMessage  `json:"textHistory"`
-	Mask             *providerMedia         `json:"mask"`
-	Metadata         map[string]interface{} `json:"metadata"`
-	AgentRequests    *agentToolRequests     `json:"agentRequests"`
-	TextOptions      canvasTextOptions      `json:"textOptions"`
-	ImageCapability  *ImageCapabilityConfig `json:"-"`
-	StreamText       bool                   `json:"-"` // 分镜请求使用上游 SSE 保活；最终结构仍在流结束后统一校验。
-	MaxOutputTokens  int                    `json:"-"`
-	OnTextDelta      func(string)           `json:"-"`
-	OnReasoningDelta func(string)           `json:"-"`
-	VideoCapability  *VideoCapabilityConfig `json:"-"`
+	Mode            string                 `json:"mode"`
+	Prompt          string                 `json:"prompt"`
+	Config          providerConfig         `json:"config"`
+	ReferenceImages []providerMedia        `json:"referenceImages"`
+	ReferenceVideos []providerMedia        `json:"referenceVideos"`
+	ReferenceAudios []providerMedia        `json:"referenceAudios"`
+	TextHistory     []providerTextMessage  `json:"textHistory"`
+	Mask            *providerMedia         `json:"mask"`
+	Metadata        map[string]interface{} `json:"metadata"`
+	AgentRequests   *agentToolRequests     `json:"agentRequests"`
+	TextOptions     canvasTextOptions      `json:"textOptions"`
+	// SealedSkillID / SealedSkillVersionID 是下单时固化的封装技能；正文由 worker 在服务器上读取注入，不进任务输入。
+	SealedSkillID        string                 `json:"sealedSkillId"`
+	SealedSkillVersionID string                 `json:"sealedSkillVersionId"`
+	ImageCapability      *ImageCapabilityConfig `json:"-"`
+	StreamText           bool                   `json:"-"` // 分镜请求使用上游 SSE 保活；最终结构仍在流结束后统一校验。
+	MaxOutputTokens      int                    `json:"-"`
+	OnTextDelta          func(string)           `json:"-"`
+	OnReasoningDelta     func(string)           `json:"-"`
+	VideoCapability      *VideoCapabilityConfig `json:"-"`
 }
 
 type canvasTextOptions struct {
@@ -186,6 +189,12 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 	}
 	ctx = withProtocolRegistry(ctx, config.registry)
 	ctx = s.withGenerationSnapshot(ctx, userID, input)
+	if input.SealedSkillID != "" {
+		// 生成快照取在注入之前，封装技能正文只存在于本次上游请求里。
+		if err := s.applySealedSkill(&input, task); err != nil {
+			return nil, err
+		}
+	}
 	if input.Mode == "text" && input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
 		// The same capability contract drives provider output limits, billing
 		// estimates and Agent context budgeting. Never silently fall back to a
@@ -304,6 +313,10 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 			result, taskErr = runEcommercePlanningBatches(ctx, input, draft)
 		} else {
 			result, taskErr = runTextTask(ctx, input)
+		}
+		if taskErr == nil && input.SealedSkillID != "" {
+			// 封装任务不保存模型思考过程，结果只有正文。
+			result = map[string]interface{}{"mode": "text", "text": result["text"]}
 		}
 		if taskErr == nil {
 			taskErr = s.validateEcommerceWorkbenchResult(userID, input, result)

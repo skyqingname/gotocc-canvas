@@ -49,7 +49,7 @@ func reserveBillingOrder(tx *gorm.DB, order *model.BillingOrder) error {
 	if err := tx.Create(order).Error; err != nil {
 		return err
 	}
-	return tx.Create(&model.CreditLedgerEntry{
+	if err := tx.Create(&model.CreditLedgerEntry{
 		ID:        newRepositoryID(),
 		UserID:    order.UserID,
 		AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
@@ -63,7 +63,14 @@ func reserveBillingOrder(tx *gorm.DB, order *model.BillingOrder) error {
 		ChannelID:                  order.ChannelID,
 		Scene:                      order.Scene,
 		Note:                       referenceVideoLedgerNote(*order),
-	}).Error
+	}).Error; err != nil {
+		return err
+	}
+	if order.SealedSkillFeeOrder == nil {
+		return nil
+	}
+	// 技能费和模型费一起冻结：任一笔余额不足，整个下单事务回滚，不建任务。
+	return reserveBillingOrder(tx, order.SealedSkillFeeOrder)
 }
 
 // referenceVideoLedgerNote 在账单流水里写明参考视频秒数和计费状态；没有参考视频时为空。
@@ -392,6 +399,12 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 				settleErr = reclaimDepartedBillingAccount(tx, order)
 			}
 		}()
+		// 晚注册先执行：技能费账单在回收离队成员余额之前随模型账单一起结算。
+		defer func() {
+			if settleErr == nil {
+				settleErr = settleSealedSkillFeeOrder(tx, order)
+			}
+		}()
 		if order.CostBillingMode == imagebilling.Mode && order.CostPricing.Configured {
 			if _, err := imagebilling.Amount(order.CostPricing.ImagePricing, order.ImageUsage, 10_000); err != nil {
 				return err
@@ -556,34 +569,7 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 			}
 			return nil
 		}
-		settlement, err := settleOrderPools(tx, order, order.AmountMicrocredits, order.AmountMicrocredits, false, "reserved credit balance is inconsistent", "reserved credit balance is inconsistent")
-		if err != nil {
-			return err
-		}
-		account := settlement.Account
-		now := time.Now()
-		orderUpdates := map[string]any{"status": model.BillingStatusSettled, "actual_amount_microcredits": order.AmountMicrocredits, "uncapped_amount_microcredits": order.AmountMicrocredits, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": &now, "updated_at": now}
-		if providerRequestID != "" {
-			orderUpdates["provider_request_id"] = providerRequestID
-		}
-		if err := updateBillingOrderState(tx, order, orderUpdates); err != nil {
-			return err
-		}
-		return tx.Create(&model.CreditLedgerEntry{
-			ID:        newRepositoryID(),
-			UserID:    order.UserID,
-			AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
-			Type:                       model.CreditLedgerConsume,
-			AmountMicrocredits:         -order.AmountMicrocredits,
-			ReservedDeltaMicrocredits:  -settlement.OrderReserved.General,
-			AvailableAfterMicrocredits: account.AvailableMicrocredits,
-			ReservedAfterMicrocredits:  account.ReservedMicrocredits,
-			BillingOrderID:             order.ID,
-			Model:                      order.Model,
-			ChannelID:                  order.ChannelID,
-			Scene:                      order.Scene,
-			Note:                       referenceVideoLedgerNote(order),
-		}).Error
+		return settleFixedBillingOrder(tx, order, providerRequestID)
 	})
 	if err != nil && observedUsage != nil {
 		// 即使账户状态异常导致回滚，也保留结算依据并标明来源，供用户和管理员核对。
@@ -607,6 +593,38 @@ func (r *Repository) settleBillingOrder(id string, providerRequestID string, aud
 		}
 	}
 	return err
+}
+
+// settleFixedBillingOrder 按下单金额一次扣定，释放该订单的全部冻结额。
+func settleFixedBillingOrder(tx *gorm.DB, order model.BillingOrder, providerRequestID string) error {
+	settlement, err := settleOrderPools(tx, order, order.AmountMicrocredits, order.AmountMicrocredits, false, "reserved credit balance is inconsistent", "reserved credit balance is inconsistent")
+	if err != nil {
+		return err
+	}
+	account := settlement.Account
+	now := time.Now()
+	orderUpdates := map[string]any{"status": model.BillingStatusSettled, "actual_amount_microcredits": order.AmountMicrocredits, "uncapped_amount_microcredits": order.AmountMicrocredits, "image_actual_microcredits": settlement.Actual.Image, "video_actual_microcredits": settlement.Actual.Video, "settled_at": &now, "updated_at": now}
+	if providerRequestID != "" {
+		orderUpdates["provider_request_id"] = providerRequestID
+	}
+	if err := updateBillingOrderState(tx, order, orderUpdates); err != nil {
+		return err
+	}
+	return tx.Create(&model.CreditLedgerEntry{
+		ID:        newRepositoryID(),
+		UserID:    order.UserID,
+		AccountID: order.BillingAccountID, TeamID: order.TeamID, MembershipID: order.MembershipID,
+		Type:                       model.CreditLedgerConsume,
+		AmountMicrocredits:         -order.AmountMicrocredits,
+		ReservedDeltaMicrocredits:  -settlement.OrderReserved.General,
+		AvailableAfterMicrocredits: account.AvailableMicrocredits,
+		ReservedAfterMicrocredits:  account.ReservedMicrocredits,
+		BillingOrderID:             order.ID,
+		Model:                      order.Model,
+		ChannelID:                  order.ChannelID,
+		Scene:                      order.Scene,
+		Note:                       referenceVideoLedgerNote(order),
+	}).Error
 }
 
 func audioBillingAmount(unitPrice int64, quantity int64, multiplierBPS int64) (int64, error) {
@@ -874,6 +892,10 @@ func refundBillingOrder(tx *gorm.DB, order model.BillingOrder, errorText string)
 		Scene:                      order.Scene,
 		Note:                       errorText,
 	}).Error; err != nil {
+		return err
+	}
+	// 失败、取消、超时、重试前释放都走这里：技能费随模型费一起退回。
+	if err := refundSealedSkillFeeOrder(tx, order, errorText); err != nil {
 		return err
 	}
 	return reclaimDepartedBillingAccount(tx, order)

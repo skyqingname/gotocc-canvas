@@ -500,6 +500,14 @@ func (s *Service) taskBillingOrder(userID string, task *model.Task, input map[st
 	if !enabled {
 		return nil, nil
 	}
+	if _, sealed := input[sealedSkillInputKey]; sealed {
+		return s.sealedSkillTaskBillingOrder(userID, task, input)
+	}
+	return s.modelTaskBillingOrder(userID, task, input)
+}
+
+// modelTaskBillingOrder 按任务实际执行的那条路生成模型账单：前台逻辑模型走逻辑模型计价，其余走系统渠道计价。
+func (s *Service) modelTaskBillingOrder(userID string, task *model.Task, input map[string]any) (*model.BillingOrder, error) {
 	if task.LogicalModelID != "" {
 		return s.newLogicalModelBillingOrder(userID, task, input)
 	}

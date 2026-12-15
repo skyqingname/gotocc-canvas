@@ -138,6 +138,11 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 			return nil, err
 		}
 	}
+	if _, sealed := normalizedInput[sealedSkillInputKey]; sealed {
+		if err := s.admitSealedSkillTask(userID, req, taskType, normalizedInput, routed); err != nil {
+			return nil, err
+		}
+	}
 
 	if strings.HasPrefix(taskType, "video_") && !hasExecutableProviderVideoConfig(normalizedInput) {
 		if mode, _ := normalizedInput["mode"].(string); mode != "video" {

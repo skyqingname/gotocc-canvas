@@ -57,7 +57,13 @@ type CreationDetail struct {
 	Run         CreationRunOutput          `json:"run"`
 	Submissions []CreationSubmissionOutput `json:"submissions"`
 }
-type creationTaskPreparation struct{ Order *model.BillingOrder }
+
+// creationTaskPreparation 让调用方先拿到报价订单再自行落库。sealedSkillAllowed 只有团队空间文本提交打开，
+// 其余预备入口（智能创作、Agent、短剧）不接受封装技能。
+type creationTaskPreparation struct {
+	Order              *model.BillingOrder
+	sealedSkillAllowed bool
+}
 
 func creationConflict(message string) error {
 	return &AppError{Status: 409, Code: 409, Message: message}

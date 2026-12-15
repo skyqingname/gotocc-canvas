@@ -24,6 +24,9 @@ func (s *Service) OpenWritingSkill(userID, skillID, expectedVersion string) (*Wr
 	if err != nil {
 		return nil, err
 	}
+	if skill.Sealed {
+		return nil, kernel.BadAuthRequest("封装技能只能在文本节点使用，不能用于短剧写作")
+	}
 	versionID := expectedVersion
 	if versionID == "" || strings.HasPrefix(versionID, "legacy:") {
 		versionID = skill.CurrentVersionID
@@ -38,6 +41,11 @@ func (s *Service) OpenWritingSkill(userID, skillID, expectedVersion string) (*Wr
 	if expectedVersion != "" && expectedVersion != versionID {
 		return nil, writingVersionUnavailable()
 	}
+	return newWritingSkillReader(s, snapshot, versionID), nil
+}
+
+// newWritingSkillReader 只开放版本里的 Markdown 和文本文件，包内测试脚本不读。
+func newWritingSkillReader(s *Service, snapshot *skillPackageSnapshot, versionID string) *WritingSkillReader {
 	reader := &WritingSkillReader{VersionID: versionID, service: s, snapshot: snapshot, files: make(map[string]model.SkillFile)}
 	for _, file := range snapshot.files {
 		if (file.Kind == "markdown" || file.Kind == "text") && !strings.HasPrefix(file.Path, "scripts/tests/") {
@@ -45,7 +53,7 @@ func (s *Service) OpenWritingSkill(userID, skillID, expectedVersion string) (*Wr
 			reader.files[file.Path] = file
 		}
 	}
-	return reader, nil
+	return reader
 }
 
 func writingVersionUnavailable() error {
