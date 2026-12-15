@@ -50,4 +50,4 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 
 | 自有发行 | 上游 Release | 上游提交 | 状态 |
 | --- | --- | --- | --- |
-| `v1.9.2-custom.001` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 候选，待验收 |
+| `v1.9.2-custom.001` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-15 发布 |
