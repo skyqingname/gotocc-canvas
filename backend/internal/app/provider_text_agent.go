@@ -18,6 +18,19 @@ import (
 )
 
 func runAgentToolTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
+	if input.Config.APIFormat == antigravityAPIFormat {
+		// agy 不区分上游线格式：无论模型登记成哪种文本协议，都按 Chat Completions 形式展开会话。
+		if input.AgentRequests != nil && input.AgentRequests.Canonical != nil {
+			chatConfig := input.Config
+			chatConfig.InterfaceType = string(model.ChannelInterfaceChatCompletion)
+			requests, err := expandCanonicalAgentRequest(input.AgentRequests.Canonical, chatConfig, false)
+			if err != nil {
+				return nil, err
+			}
+			input.AgentRequests = requests
+		}
+		return runAntigravityAgentTask(ctx, input)
+	}
 	// 浏览器持久化的是协议中立请求；资源水合和模型路由完成后才展开上游协议，
 	// 防止供应商请求体反向污染任务记录，也避免切换模型时复用错误协议。
 	if input.AgentRequests != nil && input.AgentRequests.Canonical != nil {
@@ -293,19 +306,30 @@ func claudeAgentBody(request map[string]interface{}) map[string]interface{} {
 	if messages, ok := request["messages"].([]interface{}); ok {
 		claudeMessages := make([]interface{}, 0, len(messages))
 		var system []string
-		for _, value := range messages {
-			message, _ := value.(map[string]interface{})
+		for index := 0; index < len(messages); {
+			message, _ := messages[index].(map[string]interface{})
 			role := strings.ToLower(strings.TrimSpace(stringField(message, "role")))
+			if role == "tool" {
+				// Claude expects every result from one tool-use turn in the next user message.
+				results := make([]interface{}, 0)
+				for index < len(messages) {
+					result, _ := messages[index].(map[string]interface{})
+					if !strings.EqualFold(strings.TrimSpace(stringField(result, "role")), "tool") {
+						break
+					}
+					results = append(results, map[string]interface{}{
+						"type": "tool_result", "tool_use_id": stringField(result, "tool_call_id"), "content": fmt.Sprint(result["content"]),
+					})
+					index++
+				}
+				claudeMessages = append(claudeMessages, map[string]interface{}{"role": "user", "content": results})
+				continue
+			}
+			index++
 			if role == "system" {
 				if content := strings.TrimSpace(fmt.Sprint(message["content"])); content != "" {
 					system = append(system, content)
 				}
-				continue
-			}
-			if role == "tool" {
-				claudeMessages = append(claudeMessages, map[string]interface{}{"role": "user", "content": []interface{}{map[string]interface{}{
-					"type": "tool_result", "tool_use_id": stringField(message, "tool_call_id"), "content": fmt.Sprint(message["content"]),
-				}}})
 				continue
 			}
 			role = mapClaudeMessageRole(role)

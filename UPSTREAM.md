@@ -28,15 +28,26 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 
 解决冲突时以上游完整树为底，逐项保留下表的自有改动，不拿旧的自有整树覆盖上游。合并后更新本文件的基线与发行对应表，再经 PR 合入 `main`。
 
+常见冲突：`VERSION` 改成新基线的 `-custom.001`；`CHANGELOG.md` 两边的条目都保留；`.github/workflows/publish-images.yml` 保留 GC-1 的三处改动；上游改了 `.github/dependabot.yml` 时保持删除。
+
+## 版本号
+
+自有发行写作 `vX.Y.Z-custom.NNN`：`X.Y.Z` 是整合的上游 Release，`NNN` 从 `001` 起，同一基线逐次加一。`VERSION`、`CHANGELOG.md` 的 `## vX.Y.Z-custom.NNN` 标题和 tag 三者一致，镜像标签是去掉 `v` 的同一串。
+
+不用网关那种 `+custom.NNN`：画布更新器比较版本时丢弃 `+` 之后的部分，容器镜像标签也不能含 `+`。`-custom.NNN` 在更新器里按后缀数字排序，新基线总是更新。
+
 ## 自有改动
 
-暂无。每加一项，在此表登记一行，并入上游时逐项核对。
+每加一项，在此表登记一行，并入上游时逐项核对。
 
 | 编号 | 内容 | 涉及路径 | 引入 |
 | --- | --- | --- | --- |
+| GC-1 | 发布流水线：只在推 `v*` tag 时构建，不运行上游质量检查；`-custom.NNN` 发为正式版；镜像与更新器发布到本仓库所有者名下。删除 Dependabot 配置，依赖升级跟随上游 | `.github/workflows/publish-images.yml`、删除 `.github/dependabot.yml`；仓库设置里停用 Quality checks | `v1.9.2-custom.001` |
+| GC-2 | Claude 渠道 Agent 同一轮的全部工具结果合并成一条用户消息回传（上游 PR #975 中上游尚未收录的一项） | `backend/internal/app/provider_text_agent.go` | `v1.9.2-custom.001` |
+| GC-3 | 「Antigravity（官方 agy CLI）」渠道：安装官方 agy、登录、读取模型并经 agy 调用（上游 PR #1156） | `backend/internal/antigravity/`、`backend/internal/app/antigravity_channel.go`、`backend/internal/handler/admin_antigravity_routes.go`、`web/src/pages/admin/channels/antigravity-connection.tsx` 等 | `v1.9.2-custom.001` |
 
 ## 发行对应
 
 | 自有发行 | 上游 Release | 上游提交 | 状态 |
 | --- | --- | --- | --- |
-| 暂无 | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 仅整合源码，未发行 |
+| `v1.9.2-custom.001` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-15 发布 |

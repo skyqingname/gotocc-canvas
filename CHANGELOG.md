@@ -1,6 +1,14 @@
 # CHANGELOG
 ## Unreleased
 
+## v1.9.2-custom.001
+
+GoToCC 画布首个自有发行，基于上游 v1.9.2。
+
+- 后台「渠道与模型」新增「Antigravity（官方 agy CLI）」目录格式：每个 Key 分组可安装官方 agy，用 Google 账号、Gemini Enterprise、Gemini API Key 或 Agent Platform 登录，读取账号可用模型并经 agy 调用。
+- Claude 渠道的 Agent 在同一轮调用多个工具时，把全部工具结果合并到下一条用户消息回传，修复 Claude 因工具结果拆成多条消息而拒绝请求。
+- 发布流程改为只在推版本 tag 时构建，镜像与更新器发布到本仓库。
+
 ## v1.9.2
 
 ### 短剧片场
