@@ -7,6 +7,17 @@ COPY docker/inspiration-release/main.go docker/inspiration-release/update.go /sr
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags='-s -w' -o /out/canvas-inspiration-store /src/main.go /src/update.go
 
+# 画布 CLI（huabu）在构建机上交叉编译五个平台，随前端静态文件由站点 /downloads/huabu/ 提供下载。
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS huabu-cli
+WORKDIR /src
+COPY tools/huabu-cli/ ./
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    for target in darwin/arm64 darwin/amd64 windows/amd64 linux/amd64 linux/arm64; do \
+        os=${target%/*}; arch=${target#*/}; suffix=''; \
+        if [ "$os" = windows ]; then suffix=.exe; fi; \
+        CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags='-s -w' -o /out/huabu-$os-$arch$suffix . || exit 1; \
+    done
+
 # 构建 Vite 前端产物。
 FROM --platform=$BUILDPLATFORM oven/bun:1.3.9 AS web-build
 
@@ -41,6 +52,7 @@ FROM nginx:1.27-alpine
 ARG INSPIRATION_CONTENT_REPOSITORY=ddcat-ai/open-ai-canvas
 RUN printf '%s\n' "$INSPIRATION_CONTENT_REPOSITORY" > /opt/canvas-inspiration-repository
 COPY --from=web-build /app/web/dist /opt/canvas-release
+COPY --from=huabu-cli /out /opt/canvas-release/downloads/huabu
 COPY --from=web-build /opt/canvas-inspiration-content /opt/canvas-inspiration-content
 COPY --from=inspiration-installer /out/canvas-inspiration-store /usr/local/bin/canvas-inspiration-store
 COPY --chmod=755 docker/canvas-web-entrypoint.sh /usr/local/bin/canvas-web-entrypoint
