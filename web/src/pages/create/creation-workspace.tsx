@@ -3,7 +3,7 @@ import { workspaceTeamId } from "@/lib/workspace-routes";
 import { ImageParameterFields } from "@/components/image-parameter-fields";
 import { imageResolutionUsesQuality, imageSizePresets } from "@/lib/image-size-presets";
 import { createPortal } from "react-dom";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Popover } from "antd";
 import { useWorkspaceTopBarMount } from "@/components/layout/workspace-top-bar-extension";
@@ -1008,19 +1008,42 @@ function GenerationSettingsMenu(props: ComposerProps) {
 // 封装技能选择与模型选择同一套触发器和菜单样式；一次只能选一个，第一项用于取消。
 function SealedSkillPicker({ skills, selected, onSelect, disabled }: { skills: SealedSkill[]; selected?: SealedSkill; onSelect: (skillId: string) => void; disabled: boolean }) {
     const [open, setOpen] = useState(false);
+    const [availableHeight, setAvailableHeight] = useState(0);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    // 菜单高度按触发器上下较大的可用空间收口，技能多时在菜单内滚动；写法同模型选择器。
+    useLayoutEffect(() => {
+        if (!open) return;
+        const updateAvailableHeight = () => {
+            const { top, bottom } = triggerRef.current!.getBoundingClientRect();
+            setAvailableHeight(Math.max(top, window.innerHeight - bottom));
+        };
+        updateAvailableHeight();
+        window.addEventListener("resize", updateAvailableHeight);
+        window.addEventListener("scroll", updateAvailableHeight, true);
+        return () => {
+            window.removeEventListener("resize", updateAvailableHeight);
+            window.removeEventListener("scroll", updateAvailableHeight, true);
+        };
+    }, [open]);
     const choose = (skillId: string) => {
         onSelect(skillId);
         setOpen(false);
     };
+    // 选项结构与模型选项一致：左侧 24px 图标位，右侧名称、价格和简介。
     const option = (key: string, active: boolean, title: string, meta: string, description: string) => (
         <button key={key} type="button" role="option" aria-selected={active} className="canvas-model-picker-option" onClick={() => choose(key)}>
-            <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden">
+            <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden py-0">
+                <span className="canvas-model-picker-option-logo grid size-6 shrink-0 place-items-center">{key ? <WandSparkles className="size-4" aria-hidden="true" /> : null}</span>
                 <span className="min-w-0 flex-1 overflow-hidden">
-                    <span className="flex min-w-0 items-center gap-2 overflow-hidden">
-                        <span className="truncate text-[var(--fs-label)] font-medium leading-none">{title}</span>
-                        {meta ? <span className="shrink-0 text-[var(--fs-label)] leading-none tabular-nums opacity-60">{meta}</span> : null}
+                    <span className="canvas-model-picker-option-heading">
+                        <span className="canvas-model-picker-option-title flex min-w-0 items-center gap-2 overflow-hidden">
+                            <span className="canvas-model-picker-option-name text-[var(--fs-label)] font-medium leading-none truncate !flex-initial max-w-full" title={title}>
+                                {title}
+                            </span>
+                            {meta ? <span className="canvas-model-picker-option-price shrink-0 text-[var(--fs-label)] leading-none tabular-nums opacity-60">{meta}</span> : null}
+                        </span>
                     </span>
-                    {description ? <span className="mt-1 block truncate text-[var(--fs-label)] opacity-60">{description}</span> : null}
+                    {description ? <span className="canvas-model-picker-description is-visible mt-1 block">{description}</span> : null}
                 </span>
             </span>
             <span className="canvas-model-picker-option-check ml-1 shrink-0" aria-hidden="true">
@@ -1034,16 +1057,23 @@ function SealedSkillPicker({ skills, selected, onSelect, disabled }: { skills: S
             onOpenChange={setOpen}
             trigger="click"
             placement="bottomLeft"
+            align={{ overflow: { adjustY: true, shiftX: true } }}
             arrow={false}
             classNames={{ root: "canvas-model-picker-popover creation-model-picker-popover", container: "canvas-composer-popover-surface creation-model-picker-surface", content: "canvas-composer-popover-content" }}
             content={
-                <div className="canvas-model-picker-menu creation-model-picker-menu is-brand-list" role="listbox" aria-label="选择技能">
+                <div
+                    className="canvas-model-picker-menu creation-model-picker-menu is-brand-list"
+                    style={{ "--canvas-model-picker-available-height": `${availableHeight}px` } as CSSProperties}
+                    role="listbox"
+                    aria-label="选择技能"
+                >
                     {option("", !selected, "不使用技能", "", "")}
                     {skills.map((skill) => option(skill.skillId, skill.skillId === selected?.skillId, skill.skillName, `每次 ${formatCredits(skill.feeMicrocredits)} 积分`, skill.description))}
                 </div>
             }
         >
             <button
+                ref={triggerRef}
                 type="button"
                 className="canvas-composer-model-picker creation-model-picker min-w-36 max-w-full"
                 aria-haspopup="listbox"

@@ -93,7 +93,7 @@ func (s *Service) GetCreationHistory(userID, id string) (*CreationHistoryDetail,
 
 // Explicit message schemas keep provider credentials, configurations and temporary URLs out of history.
 func historyPayload(input map[string]any, id string) (string, []string, time.Time, error) {
-	allowed := strings.Fields("id role mode content reasoning createdAt status model resultStorageKeys error generationErrorCode generationOperation attachments references settings taskIds clientOperationId retryOf attemptGroupId generationStage generationEffectKeys errorKind mediaRecoverable syncInterrupted")
+	allowed := strings.Fields("id role mode content reasoning createdAt status model resultStorageKeys error generationErrorCode generationOperation attachments references settings taskIds clientOperationId retryOf attemptGroupId generationStage generationEffectKeys errorKind mediaRecoverable syncInterrupted sealedSkill")
 	allowedSet := map[string]bool{}
 	for _, key := range allowed {
 		allowedSet[key] = true
@@ -184,6 +184,20 @@ func historyPayload(input map[string]any, id string) (string, []string, time.Tim
 				}
 				if _, ok := v.(string); !ok {
 					return "", nil, time.Time{}, BadAuthRequest("无效的创作参数值")
+				}
+			}
+		case "sealedSkill":
+			// 文本消息使用的封装技能只记 ID 和名称，用于回填技能选择；技能正文不进历史。
+			skill, ok := value.(map[string]any)
+			if !ok {
+				return "", nil, time.Time{}, BadAuthRequest("无效的消息技能")
+			}
+			for k, v := range skill {
+				if k != "skillId" && k != "skillName" {
+					return "", nil, time.Time{}, BadAuthRequest("消息技能包含未支持的字段")
+				}
+				if _, ok := v.(string); !ok {
+					return "", nil, time.Time{}, BadAuthRequest("无效的消息技能")
 				}
 			}
 		default:

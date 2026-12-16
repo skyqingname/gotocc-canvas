@@ -359,8 +359,8 @@ func publicTaskInputJSON(raw string) string {
 		return ""
 	}
 	public := map[string]any{}
-	// 任务完成后仍需依靠这些非敏感 ID 恢复项目产物归属；密钥等配置继续被过滤。
-	for _, key := range []string{"mode", "metadata", "workflowStepId", "domainProjectId", "assetVersionId", "resourceId", "mediaType", "role"} {
+	// 任务完成后仍需依靠这些非敏感 ID 恢复项目产物归属、结算封装技能费；密钥等配置继续被过滤。
+	for _, key := range []string{"mode", "metadata", "workflowStepId", "domainProjectId", "assetVersionId", "resourceId", "mediaType", "role", sealedSkillInputKey, sealedSkillVersionInputKey} {
 		if value, ok := input[key]; ok {
 			public[key] = value
 		}
