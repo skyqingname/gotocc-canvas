@@ -894,7 +894,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
             },
             usageTitle: "사용법",
             copyUsage: "사용법 복사",
-            usage: '# 로그인 (한 번만, 사이트와 키는 ~/.huabu/config.json에 저장)\nhuabu login --site {{site}} --key <내-키>\n\n# 사용 가능한 봉인 스킬(호출당 요금 포함)과 텍스트 모델 보기\nhuabu skills\nhuabu models\n\n# 단건 생성: 입력은 인수로 전달하거나 - 로 표준 입력에서 읽기, 결과는 화면에 출력하거나 --out으로 파일에 저장\nhuabu run --skill <스킬ID> --model <모델ID또는코드> "입력 텍스트"\nhuabu run --skill <스킬ID> --model <모델ID또는코드> --out 결과.md - < 입력.txt\n\n# 일괄 생성: 입력 폴더의 .txt / .md 파일 하나가 입력 하나, 결과는 출력 폴더에 같은 이름의 .md로 저장.\n# 결과가 이미 있는 파일은 건너뛰므로 다시 실행하면 이어서 처리, 실패가 있으면 종료 코드가 0이 아님\nhuabu batch --skill <스킬ID> --model <모델ID또는코드> --in ./입력 --out ./출력 --concurrency 3',
+            usage: '# 로그인 (한 번만, 사이트와 키는 ~/.huabu/config.json에 저장)\nhuabu login --site {{site}} --key <내-키>\n\n# 사용 가능한 봉인 스킬(대화별 스킬 요금 1회 부과)과 텍스트 모델 보기\nhuabu skills\nhuabu models\n\n# 단건 생성: 입력은 인수로 전달하거나 - 로 표준 입력에서 읽기, 결과는 화면에 출력하거나 --out으로 파일에 저장\nhuabu run --skill <스킬ID> --model <모델ID또는코드> "입력 텍스트"\nhuabu run --skill <스킬ID> --model <모델ID또는코드> --out 결과.md - < 입력.txt\n\n# 이전 작업에서 대화 계속하기. 모델 요금만 부과됩니다.\nhuabu run --continue <이전-작업-ID> "두 번째 선택"\n\n# 일괄 생성: 입력 폴더의 .txt / .md 파일 하나가 입력 하나, 결과는 출력 폴더에 같은 이름의 .md로 저장.\n# 결과가 이미 있는 파일은 건너뛰므로 다시 실행하면 이어서 처리, 실패가 있으면 종료 코드가 0이 아님\nhuabu batch --skill <스킬ID> --model <모델ID또는코드> --in ./입력 --out ./출력 --concurrency 3',
             agentTitle: "로컬 에이전트로 호출하기",
             agentDescription: "huabu를 설치하고 로그인한 뒤, 위의 사용법을 그대로 로컬 Claude Code나 Codex에 보내고 처리할 파일과 사용할 스킬·모델을 알려 주세요. CLI를 직접 호출해 일괄 생성하고, 지정한 로컬 폴더에 결과를 저장합니다.",
         },

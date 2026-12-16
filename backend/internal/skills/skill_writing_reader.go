@@ -62,6 +62,11 @@ func writingVersionUnavailable() error {
 	return err
 }
 
+// TextBytes 只读当前版本的文件清单，报价不需要解压参考资料。
+func (reader *WritingSkillReader) TextBytes(filePath string) int64 {
+	return reader.files[filePath].Size
+}
+
 func (reader *WritingSkillReader) ReadText(filePath string) (string, error) {
 	file, ok := reader.files[filePath]
 	if !ok {

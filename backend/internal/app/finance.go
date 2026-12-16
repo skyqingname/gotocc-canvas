@@ -503,13 +503,13 @@ func (s *Service) taskBillingOrder(userID string, task *model.Task, input map[st
 	if _, sealed := input[sealedSkillInputKey]; sealed {
 		return s.sealedSkillTaskBillingOrder(userID, task, input)
 	}
-	return s.modelTaskBillingOrder(userID, task, input)
+	return s.modelTaskBillingOrder(userID, task, input, 0)
 }
 
 // modelTaskBillingOrder 按任务实际执行的那条路生成模型账单：前台逻辑模型走逻辑模型计价，其余走系统渠道计价。
-func (s *Service) modelTaskBillingOrder(userID string, task *model.Task, input map[string]any) (*model.BillingOrder, error) {
+func (s *Service) modelTaskBillingOrder(userID string, task *model.Task, input map[string]any, skillTokens int64) (*model.BillingOrder, error) {
 	if task.LogicalModelID != "" {
-		return s.newLogicalModelBillingOrder(userID, task, input)
+		return s.newLogicalModelBillingOrder(userID, task, input, skillTokens)
 	}
 	config, _ := input["config"].(map[string]any)
 	if config == nil {
@@ -530,10 +530,12 @@ func (s *Service) modelTaskBillingOrder(userID string, task *model.Task, input m
 	scene := firstNonEmpty(strings.TrimSpace(task.Operation), task.Type)
 	intent := ModelRequestIntentFromTaskInput(input, task.Type, task.Operation)
 	priceTierID, _ := config["priceTierId"].(string)
-	return s.newBillingOrderWithPriceTier(userID, task.ID, "task:"+task.ID+":"+newID(), channelID, modelKey, capability, scene, requestedBillingQuantity(capability, config), s.estimateTaskBilling(userID, input, capability), strings.TrimSpace(priceTierID), intent)
+	estimate := s.estimateTaskBilling(userID, input, capability)
+	estimate.InputTokens += skillTokens
+	return s.newBillingOrderWithPriceTier(userID, task.ID, "task:"+task.ID+":"+newID(), channelID, modelKey, capability, scene, requestedBillingQuantity(capability, config), estimate, strings.TrimSpace(priceTierID), intent)
 }
 
-func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, input map[string]any) (*model.BillingOrder, error) {
+func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, input map[string]any, skillTokens int64) (*model.BillingOrder, error) {
 	logicalModel, err := s.repo.LogicalModel(task.LogicalModelID)
 	if err != nil || (!logicalModel.Enabled && logicalModel.ArchivedAt == nil) || logicalModel.ActiveRevisionID != task.LogicalModelRevisionID {
 		return nil, BadAuthRequest("所选模型计费配置已失效，请重新选择")
@@ -554,7 +556,9 @@ func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, i
 	if logicalModel.PricePolicy == "channel" {
 		intent := ModelRequestIntentFromTaskInput(input, task.Type, task.Operation)
 		priceTierID, _ := config["priceTierId"].(string)
-		order, priceErr := s.newBillingOrderWithPriceTier(userID, task.ID, "task:"+task.ID+":"+newID(), channelModel.ChannelID, channelModel.ModelKey, capability, firstNonEmpty(strings.TrimSpace(task.Operation), task.Type), requestedBillingQuantity(capability, config), s.estimateTaskBilling(userID, input, capability), strings.TrimSpace(priceTierID), intent)
+		estimate := s.estimateTaskBilling(userID, input, capability)
+		estimate.InputTokens += skillTokens
+		order, priceErr := s.newBillingOrderWithPriceTier(userID, task.ID, "task:"+task.ID+":"+newID(), channelModel.ChannelID, channelModel.ModelKey, capability, firstNonEmpty(strings.TrimSpace(task.Operation), task.Type), requestedBillingQuantity(capability, config), estimate, strings.TrimSpace(priceTierID), intent)
 		if priceErr != nil {
 			return nil, priceErr
 		}
@@ -580,6 +584,7 @@ func (s *Service) newLogicalModelBillingOrder(userID string, task *model.Task, i
 	groupBPS := pricing.MultiplierBPS
 	quantity := int64(1)
 	tokenEstimate := estimateTaskBillingTokens(input, capability)
+	tokenEstimate.InputTokens += skillTokens
 	amount := int64(0)
 	switch logicalModel.BillingMode {
 	case imagebilling.Mode:

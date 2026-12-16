@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -33,10 +34,12 @@ type OpenTextMessage struct {
 }
 
 type OpenTextRequest struct {
-	Model   string            `json:"model"`
-	Skill   string            `json:"skill"`
-	Input   string            `json:"input"`
-	History []OpenTextMessage `json:"history"`
+	conversationID string            // 仅从当前用户已成功的任务继承，开放接口不接受客户端传入。
+	Model          string            `json:"model"`
+	Skill          string            `json:"skill"`
+	Input          string            `json:"input"`
+	History        []OpenTextMessage `json:"history"`
+	PreviousTaskID string            `json:"previousTaskId"`
 }
 
 type OpenTextTaskCreated struct {
@@ -106,10 +109,54 @@ func (s *Service) openTextModel(user *model.User, value string) (*OpenTextModel,
 	}
 }
 
+// 续聊只拼接用户可见的问答。任务已带上之前的历史，不需要递归回查整条任务链。
+func (s *Service) continueOpenText(userID string, req *OpenTextRequest) error {
+	if len(req.History) > 0 {
+		return BadAuthRequest("续聊时请勿同时传入 history")
+	}
+	task, err := s.repo.TaskForUser(userID, strings.TrimSpace(req.PreviousTaskID))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return NotFound("找不到要继续的文本任务")
+	}
+	if err != nil {
+		return err
+	}
+	var previous canvasGenerationInput
+	reply := taskResultText(task.ResultJSON)
+	if task.Type != "canvas_text" || task.Status != model.TaskStatusSucceeded || reply == "" ||
+		json.Unmarshal([]byte(task.InputJSON), &previous) != nil || previous.SealedSkillID == "" || previous.Mode != "text" || metadataString(previous.Metadata, "source") != "cli" {
+		return BadAuthRequest("只能继续已完成且有正文的封装技能文本任务")
+	}
+	if requested := strings.TrimSpace(req.Skill); requested != "" && requested != previous.SealedSkillID {
+		return BadAuthRequest("续聊时不能切换技能")
+	}
+	req.Skill = previous.SealedSkillID
+	req.conversationID = firstNonEmpty(metadataString(previous.Metadata, "conversationId"), task.ID)
+	if strings.TrimSpace(req.Model) == "" {
+		req.Model = metadataString(previous.Metadata, "openModelId")
+		if req.Model == "" {
+			return BadAuthRequest("原模型不可用，请指定续聊模型")
+		}
+	}
+	for _, message := range previous.TextHistory {
+		if message.Role == "user" || message.Role == "assistant" {
+			req.History = append(req.History, OpenTextMessage{Role: message.Role, Content: message.Content})
+		}
+	}
+	req.History = append(req.History, OpenTextMessage{Role: "user", Content: firstNonEmpty(previous.Prompt, task.Prompt)}, OpenTextMessage{Role: "assistant", Content: reply})
+	return nil
+}
+
 // CreateOpenTextTask 建一条封装技能文本任务。输入结构与网页创作页文本模式对系统模型提交的一致
 // （generation-task.ts 的 backendGenerationTaskInput）：渠道、协议、价格档由 CreateTask 按 channelId + 模型代码在服务端重建；
 // 另加 sealedSkillId、metadata.source = "cli"；流式与否和网页默认一致，由后端按模型能力决定。
 func (s *Service) CreateOpenTextTask(user *model.User, req OpenTextRequest, traceID, requestID string) (*OpenTextTaskCreated, error) {
+	req.conversationID = newID()
+	if strings.TrimSpace(req.PreviousTaskID) != "" {
+		if err := s.continueOpenText(user.ID, &req); err != nil {
+			return nil, err
+		}
+	}
 	skillID := strings.TrimSpace(req.Skill)
 	if skillID == "" {
 		return nil, BadAuthRequest("必须指定技能")
@@ -136,7 +183,7 @@ func (s *Service) CreateOpenTextTask(user *model.User, req OpenTextRequest, trac
 			"referenceVideos": []any{},
 			"referenceAudios": []any{},
 			"sealedSkillId":   skillID,
-			"metadata":        map[string]any{"source": "cli"},
+			"metadata":        map[string]any{"source": "cli", "openModelId": selected.ID, "conversationId": req.conversationID},
 		},
 		TraceID:   traceID,
 		RequestID: requestID,

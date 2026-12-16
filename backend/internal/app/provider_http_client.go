@@ -464,7 +464,12 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		APIFormat: apiFormat, Method: req.Method, Path: req.URL.Path, Model: metadata.Model,
 		Status: status, StatusCode: statusCode, DurationMs: time.Since(startedAt).Milliseconds(),
 		ErrorCode: errorCode, Error: errorText, ConcurrencyLimit: metadata.ConcurrencyLimit, UpstreamURL: req.URL.Scheme + "://" + req.URL.Host + req.URL.Path,
-		ProviderRequestID: metadata.ProviderRequestID, RequestContentType: req.Header.Get("Content-Type"), RequestBody: requestPayloadForLog(req), ResponseBody: SanitizeAPICallPayload(responseBody, ""),
+		ProviderRequestID: metadata.ProviderRequestID, RequestContentType: req.Header.Get("Content-Type"),
+	}
+	sealed, _ := req.Context().Value(sealedRequestKey{}).(bool)
+	if !sealed {
+		callLog.RequestBody = requestPayloadForLog(req)
+		callLog.ResponseBody = SanitizeAPICallPayload(responseBody, "")
 	}
 	if requestKind == "create" {
 		callLog.GenerationContentJSON = metadata.GenerationContentJSON
@@ -500,6 +505,9 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		}
 	}
 	callLog.Error = withUserVisibleLogError(requestErr, callLog.Error)
+	if sealed && callLog.Error != "" {
+		callLog.Error = "封装技能上游请求失败"
+	}
 	if err := metadata.Service.LogAPICall(callLog); err != nil {
 		if !channelSlotFailure && metadata.Billing != nil {
 			if uncertainErr := metadata.Billing.MarkBillingUncertain(metadata.BillingOrderID, "上游调用日志写入失败，费用状态待核对"); uncertainErr != nil {
@@ -515,7 +523,7 @@ func providerRequestIsBillable(method, requestKind string) bool {
 		return false
 	}
 	switch requestKind {
-	case "cancel", "cache-create", "cache-delete", "upload":
+	case "cancel", "cache-create", "cache-delete", "upload", sealedNavigationKind:
 		return false
 	default:
 		return true

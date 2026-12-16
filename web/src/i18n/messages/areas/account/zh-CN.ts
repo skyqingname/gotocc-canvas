@@ -889,7 +889,7 @@ export const zhCN = {
             },
             usageTitle: "用法",
             copyUsage: "复制用法",
-            usage: '# 登录（只需一次，站点和密钥保存在 ~/.huabu/config.json）\nhuabu login --site {{site}} --key <你的密钥>\n\n# 查看可用的封装技能（含每次技能费）和文本模型\nhuabu skills\nhuabu models\n\n# 单条生成：输入写在参数里，或用 - 从标准输入读取；结果输出到屏幕，或用 --out 写入文件\nhuabu run --skill <技能ID> --model <模型ID或代码> "输入文本"\nhuabu run --skill <技能ID> --model <模型ID或代码> --out 结果.md - < 输入.txt\n\n# 批量生成：输入目录里每个 .txt / .md 文件是一条输入，结果写到输出目录的同名 .md；\n# 已有结果的文件会跳过，中断后重跑即可续上；有失败时退出码不为 0\nhuabu batch --skill <技能ID> --model <模型ID或代码> --in ./输入 --out ./输出 --concurrency 3',
+            usage: '# 登录（只需一次，站点和密钥保存在 ~/.huabu/config.json）\nhuabu login --site {{site}} --key <你的密钥>\n\n# 查看可用的封装技能（同一会话同一技能只收一次技能费）和文本模型\nhuabu skills\nhuabu models\n\n# 单条生成：输入写在参数里，或用 - 从标准输入读取；结果输出到屏幕，或用 --out 写入文件\nhuabu run --skill <技能ID> --model <模型ID或代码> "输入文本"\nhuabu run --skill <技能ID> --model <模型ID或代码> --out 结果.md - < 输入.txt\n\n# 用上一条任务 ID 继续会话，后续只收模型费\nhuabu run --continue <上一条任务ID> "选第二个"\n\n# 批量生成：输入目录里每个 .txt / .md 文件是一条输入，结果写到输出目录的同名 .md；\n# 已有结果的文件会跳过，中断后重跑即可续上；有失败时退出码不为 0\nhuabu batch --skill <技能ID> --model <模型ID或代码> --in ./输入 --out ./输出 --concurrency 3',
             agentTitle: "让本地 Agent 调用",
             agentDescription: "装好 huabu 并登录后，把上面的用法原样发给本地的 Claude Code 或 Codex，再告诉它要处理哪些文件、用哪个技能和模型。它会自己调用 CLI 批量生成，结果写到你指定的本地目录。",
         },

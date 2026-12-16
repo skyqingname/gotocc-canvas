@@ -514,6 +514,9 @@ func (s *Service) finishTaskRouteAttempt(attempt *model.RouteAttempt, task *mode
 		attempt.FailureCode = routeFailureCode(taskErr)
 		if attempt.ProviderRequestID != "" {
 			attempt.DispatchState = "accepted"
+		} else if failedBeforeSealedReply(taskErr) {
+			attempt.DispatchState = "not_sent"
+			attempt.FailureCode = "skill_navigation_failed"
 		} else if safeRouteRejection(taskErr) {
 			attempt.DispatchState = "rejected_no_job"
 		} else {

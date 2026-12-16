@@ -897,7 +897,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
             },
             usageTitle: "使い方",
             copyUsage: "使い方をコピー",
-            usage: '# ログイン（初回のみ。サイトとキーは ~/.huabu/config.json に保存）\nhuabu login --site {{site}} --key <あなたのキー>\n\n# 使えるシールドスキル（1 回あたりの料金付き）とテキストモデルを表示\nhuabu skills\nhuabu models\n\n# 1 件ずつ生成：入力は引数で渡すか、- で標準入力から読み込み。結果は画面に出力、--out でファイルに保存\nhuabu run --skill <スキルID> --model <モデルIDまたはコード> "入力テキスト"\nhuabu run --skill <スキルID> --model <モデルIDまたはコード> --out 結果.md - < 入力.txt\n\n# 一括生成：入力フォルダ内の .txt / .md ファイル 1 つが 1 件の入力。結果は出力フォルダに同名の .md で保存。\n# 結果があるファイルはスキップされるので、再実行で続きから処理できます。失敗があると終了コードは 0 以外\nhuabu batch --skill <スキルID> --model <モデルIDまたはコード> --in ./入力 --out ./出力 --concurrency 3',
+            usage: '# ログイン（初回のみ。サイトとキーは ~/.huabu/config.json に保存）\nhuabu login --site {{site}} --key <あなたのキー>\n\n# 使えるシールドスキル（同じ会話ではスキルごとに初回のみ課金）とテキストモデルを表示\nhuabu skills\nhuabu models\n\n# 1 件ずつ生成：入力は引数で渡すか、- で標準入力から読み込み。結果は画面に出力、--out でファイルに保存\nhuabu run --skill <スキルID> --model <モデルIDまたはコード> "入力テキスト"\nhuabu run --skill <スキルID> --model <モデルIDまたはコード> --out 結果.md - < 入力.txt\n\n# 前のタスクから会話を続けます。モデル料金のみ発生します。\nhuabu run --continue <前のタスクID> "2番目を選択"\n\n# 一括生成：入力フォルダ内の .txt / .md ファイル 1 つが 1 件の入力。結果は出力フォルダに同名の .md で保存。\n# 結果があるファイルはスキップされるので、再実行で続きから処理できます。失敗があると終了コードは 0 以外\nhuabu batch --skill <スキルID> --model <モデルIDまたはコード> --in ./入力 --out ./出力 --concurrency 3',
             agentTitle: "ローカル Agent から呼び出す",
             agentDescription:
                 "huabu をインストールしてログインしたら、上の使い方をそのままローカルの Claude Code や Codex に送り、処理するファイルと使うスキル・モデルを伝えてください。CLI を呼び出して一括生成し、指定したローカルフォルダに結果を書き出します。",

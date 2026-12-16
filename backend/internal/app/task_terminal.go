@@ -111,7 +111,7 @@ func (c *taskTerminalCoordinator) markPreparationFailure(task *model.Task, stage
 
 // handleExecutionFailure 返回 nil 仅表示取消已被正常收尾；普通失败仍返回原始错误，
 // 让 worker 保留重试/监控所需的失败语义。
-func (c *taskTerminalCoordinator) handleExecutionFailure(task *model.Task, err error, providerSucceeded bool, channelSlotFailedBeforeRequest bool) error {
+func (c *taskTerminalCoordinator) handleExecutionFailure(task *model.Task, err error, providerSucceeded bool, requestNotSent bool) error {
 	if errors.Is(err, context.Canceled) {
 		// 用户取消会先把数据库任务置为 cancelled，再停止 worker context。
 		// 此时不再重复退款/核对，只补齐 worker 侧的回放和日志收尾。
@@ -123,13 +123,13 @@ func (c *taskTerminalCoordinator) handleExecutionFailure(task *model.Task, err e
 		task.Error = "任务已取消"
 		now := time.Now()
 		task.CancellationSource, task.CancellationRequestedAt = model.TaskCancellationWorkerContext, &now
-		recordTaskDiagnostic(task, "cancellation", "task_cancelled", taskSubmissionOutcome(task, channelSlotFailedBeforeRequest), "reconcile_cancellation", err)
+		recordTaskDiagnostic(task, "cancellation", "task_cancelled", taskSubmissionOutcome(task, requestNotSent), "reconcile_cancellation", err)
 		if terminalErr := c.markTerminalState(task); terminalErr != nil {
 			return terminalErr
 		}
 		var billingErr error
-		if channelSlotFailedBeforeRequest {
-			billingErr = c.billing.RefundBilling(task.BillingOrderID, "等待渠道槽位期间取消，上游请求未发出")
+		if requestNotSent {
+			billingErr = c.billing.RefundBilling(task.BillingOrderID, "任务已取消，计费请求未发出")
 		} else {
 			billingErr = c.billing.MarkBillingUncertain(task.BillingOrderID, "任务取消时上游费用状态不明确")
 		}
@@ -146,7 +146,7 @@ func (c *taskTerminalCoordinator) handleExecutionFailure(task *model.Task, err e
 	c.ensureFailedAttemptLogged(task, err)
 	task.Stage = "任务失败"
 	task.Error = c.userFacingMessage(err)
-	outcome := taskSubmissionOutcome(task, channelSlotFailedBeforeRequest)
+	outcome := taskSubmissionOutcome(task, requestNotSent)
 	if providerSucceeded {
 		outcome = "accepted"
 	}
@@ -160,7 +160,7 @@ func (c *taskTerminalCoordinator) handleExecutionFailure(task *model.Task, err e
 	}
 	c.finalizeReplay(task, model.TaskStatusFailed, "文本回放草稿归并失败")
 	var billingErr error
-	if providerSucceeded || (!channelSlotFailedBeforeRequest && c.billing.BillingFailureRequiresReview(task.BillingOrderID, task.ID, err)) {
+	if providerSucceeded || (!requestNotSent && c.billing.BillingFailureRequiresReview(task.BillingOrderID, task.ID, err)) {
 		billingErr = c.billing.MarkBillingUncertain(task.BillingOrderID, task.Error)
 	} else {
 		billingErr = c.billing.RefundBilling(task.BillingOrderID, task.Error)

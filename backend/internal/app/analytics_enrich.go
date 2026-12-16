@@ -26,7 +26,7 @@ func (s *Service) estimateCallCost(log *model.ApiCallLog) {
 		return
 	}
 	cost := int64(0)
-	if log.Billable {
+	if log.Billable || log.RequestKind == sealedNavigationKind {
 		cost = pricing.PerRequestMicros
 	}
 	cost += log.InputTokens * pricing.InputPerMillionMicros / 1_000_000

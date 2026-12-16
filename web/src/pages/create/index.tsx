@@ -1676,6 +1676,7 @@ export default function CreatePage() {
     };
 
     const composerProps = {
+        conversationId: activeConversation.id,
         mode,
         prompt,
         setPrompt,

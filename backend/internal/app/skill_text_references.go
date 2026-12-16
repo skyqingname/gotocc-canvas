@@ -12,6 +12,21 @@ var skillTextLink = regexp.MustCompile("(?i)\\]\\(<?([^\\r\\n)]+)>?\\)|`([^`\\r\
 func skillTextReferences(from, body string, files map[string]bool, extraExtensions ...string) []string {
 	var result []string
 	seen := map[string]bool{}
+	visitSkillTextReferences(from, body, files, func(ref skillTextReference) {
+		if !seen[ref.path] {
+			seen[ref.path] = true
+			result = append(result, ref.path)
+		}
+	}, extraExtensions...)
+	return result
+}
+
+type skillTextReference struct {
+	path, label, anchor string
+}
+
+// 同一文件可在多条路由中指向不同章节，按需读取需在去重前保留这些线索。
+func visitSkillTextReferences(from, body string, files map[string]bool, visit func(skillTextReference), extraExtensions ...string) {
 	for len(body) > 0 {
 		match := skillTextLink.FindStringSubmatchIndex(body)
 		if match == nil {
@@ -19,15 +34,18 @@ func skillTextReferences(from, body string, files map[string]bool, extraExtensio
 		}
 		start, end := match[2], match[3]
 		inline := start < 0
+		var label string
 		if inline {
 			start, end = match[4], match[5]
+		} else if left := strings.LastIndexByte(body[:match[0]], '['); left >= 0 {
+			label = body[left+1 : match[0]]
 		}
 		raw := strings.Trim(strings.TrimSpace(body[start:end]), "<>")
 		body = body[match[1]:]
 		if strings.Contains(raw, ":") || strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "\\") {
 			continue
 		}
-		raw, _, _ = strings.Cut(raw, "#")
+		raw, anchor, _ := strings.Cut(raw, "#")
 		raw, _, _ = strings.Cut(raw, "?")
 		raw, _, _ = strings.Cut(raw, " \"")
 		raw = strings.ReplaceAll(strings.Trim(raw, "<>"), "\\", "/")
@@ -45,10 +63,6 @@ func skillTextReferences(from, body string, files map[string]bool, extraExtensio
 		if ext != ".md" && ext != ".markdown" && ext != ".txt" && !slices.Contains(extraExtensions, ext) {
 			continue
 		}
-		if !seen[resolved] {
-			seen[resolved] = true
-			result = append(result, resolved)
-		}
+		visit(skillTextReference{path: resolved, label: label, anchor: anchor})
 	}
-	return result
 }

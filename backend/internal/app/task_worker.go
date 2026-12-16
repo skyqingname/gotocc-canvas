@@ -310,9 +310,10 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		_, err = s.finalizeCharacterTurnaroundTask(*task, result)
 	}
 	if err != nil {
-		channelSlotFailedBeforeRequest := false
+		// 任务级超时会改写原始错误，先记录是否已经进入用户付费请求。
+		requestNotSent := failedBeforeSealedReply(err)
 		if code, _ := ChannelSlotFailureDetails(err); code != "" {
-			channelSlotFailedBeforeRequest = true
+			requestNotSent = true
 		}
 		// 续租使用独立 context；执行超时不能覆盖真实租约失效，否则旧 worker
 		// 可能在新 worker 接管后继续结算或写入终态。
@@ -373,7 +374,7 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 			}
 		}
 		s.noteAgentMemoryCompactTask(*task, nil, err)
-		return terminal.handleExecutionFailure(task, err, providerSucceeded, channelSlotFailedBeforeRequest)
+		return terminal.handleExecutionFailure(task, err, providerSucceeded, requestNotSent)
 	}
 	latest, err := s.repo.Task(task.ID)
 	if err != nil {

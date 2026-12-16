@@ -169,10 +169,16 @@ func queueWait(err error) (time.Duration, bool) {
 	return 0, false
 }
 
+type textRequest struct {
+	Model          string `json:"model,omitempty"`
+	Skill          string `json:"skill,omitempty"`
+	Input          string `json:"input"`
+	PreviousTaskID string `json:"previousTaskId,omitempty"`
+}
+
 // generate 提交一条封装技能文本任务并轮询到结束，返回正文和实收微积分。
-// 排队已满时等待后重新提交；notice 用来报告等待情况。
-func (c *client) generate(skill, model, input string, notice func(string)) (string, int64, error) {
-	request := map[string]string{"model": model, "skill": skill, "input": input}
+// 排队已满时等待后重新提交，单条运行可在轮询前显示任务 ID。
+func (c *client) generate(request textRequest, notice func(string), onCreated func(string)) (string, int64, error) {
 	var created struct {
 		TaskID string `json:"taskId"`
 	}
@@ -187,6 +193,9 @@ func (c *client) generate(skill, model, input string, notice func(string)) (stri
 		}
 		notice(fmt.Sprintf("%s，%s 后重试", err.Error(), wait))
 		time.Sleep(wait)
+	}
+	if onCreated != nil {
+		onCreated(created.TaskID)
 	}
 	for {
 		var task taskView

@@ -1,7 +1,6 @@
 // 封装技能的技能费账单与使用流水。
 //
-// 技能费单独开一笔固定价账单，和模型账单在同一事务里冻结；它不挂任务 ID（任务列表按任务 ID 取模型账单），
-// 用幂等键 skill:<模型账单 ID> 跟随模型账单：模型账单结算时一起结算并写流水，模型账单退款时一起退回。
+// 同一技能会话的多笔模型订单共享一笔技能费。预留、结算和退款都在付款账户已加锁的事务内完成。
 
 package repository
 
@@ -19,12 +18,49 @@ func SealedSkillFeeIdempotencyKey(modelOrderID string) string {
 	return "skill:" + modelOrderID
 }
 
-// sealedSkillFeeOrder 读取并锁定模型账单名下仍冻结着的技能费账单；普通任务没有技能费账单。
+func skillSessionFeeQuery(tx *gorm.DB, userID, key string) *gorm.DB {
+	return tx.Model(&model.BillingOrder{}).Where("user_id = ? AND skill_session_key = ? AND task_id = '' AND status <> ?", userID, key, model.BillingStatusRefunded)
+}
+
+// SkillSessionFeeStatus 供报价使用。已退回的预留不抵扣下次首次使用。
+func (r *Repository) SkillSessionFeeStatus(userID, key string) (model.BillingStatus, error) {
+	if key == "" {
+		return "", nil
+	}
+	var fee model.BillingOrder
+	err := skillSessionFeeQuery(r.db, userID, key).Select("status").Limit(1).Find(&fee).Error
+	return fee.Status, err
+}
+
+func reserveSealedSkillFeeOrder(tx *gorm.DB, order *model.BillingOrder) error {
+	if order.SkillSessionKey != "" && order.TaskID != "" {
+		// 两个提交可能在任一方冻结前同时报价，取得付款账户锁后再查一次。
+		status, err := New(tx).SkillSessionFeeStatus(order.UserID, order.SkillSessionKey)
+		if err != nil || status != "" {
+			return err
+		}
+		if order.SealedSkillFeeOrder == nil {
+			// 旧的并发预留刚好全部退款，不能按未含技能费的报价另开收费订单。
+			return ErrBillingStateConflict
+		}
+	}
+	if order.SealedSkillFeeOrder == nil {
+		return nil
+	}
+	return reserveBillingOrder(tx, order.SealedSkillFeeOrder)
+}
+
+// 锁定本会话仍冻结的技能费。无会话的独立任务按原模型账单查找。
 func sealedSkillFeeOrder(tx *gorm.DB, modelOrder model.BillingOrder) (*model.BillingOrder, error) {
 	var orders []model.BillingOrder
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("user_id = ? AND idempotency_key = ? AND status = ?", modelOrder.UserID, SealedSkillFeeIdempotencyKey(modelOrder.ID), model.BillingStatusReserved).
-		Limit(1).Find(&orders).Error; err != nil {
+	if modelOrder.TaskID == "" {
+		return nil, nil
+	}
+	query := tx.Where("user_id = ? AND idempotency_key = ?", modelOrder.UserID, SealedSkillFeeIdempotencyKey(modelOrder.ID))
+	if modelOrder.SkillSessionKey != "" {
+		query = skillSessionFeeQuery(tx, modelOrder.UserID, modelOrder.SkillSessionKey)
+	}
+	if err := query.Clauses(clause.Locking{Strength: "UPDATE"}).Where("status = ?", model.BillingStatusReserved).Limit(1).Find(&orders).Error; err != nil {
 		return nil, err
 	}
 	if len(orders) == 0 {
@@ -39,6 +75,12 @@ func settleSealedSkillFeeOrder(tx *gorm.DB, modelOrder model.BillingOrder) error
 	order, err := sealedSkillFeeOrder(tx, modelOrder)
 	if err != nil || order == nil {
 		return err
+	}
+	// 并发任务可能乱序完成，实收和分成应归属第一笔成功的模型订单。
+	if key := SealedSkillFeeIdempotencyKey(modelOrder.ID); order.IdempotencyKey != key {
+		if err := tx.Model(order).UpdateColumn("idempotency_key", key).Error; err != nil {
+			return err
+		}
 	}
 	if err := settleFixedBillingOrder(tx, *order, ""); err != nil {
 		return err
@@ -73,11 +115,18 @@ func settleSealedSkillFeeOrder(tx *gorm.DB, modelOrder model.BillingOrder) error
 	}).Error
 }
 
-// refundSealedSkillFeeOrder 在模型账单退款的事务里整笔退回技能费，不写流水。
+// 模型订单已改成 refunded。仍有其他请求待结算时保留共用预留，最后一个失败才退回。
 func refundSealedSkillFeeOrder(tx *gorm.DB, modelOrder model.BillingOrder, errorText string) error {
 	order, err := sealedSkillFeeOrder(tx, modelOrder)
 	if err != nil || order == nil {
 		return err
+	}
+	if modelOrder.SkillSessionKey != "" {
+		var pending int64
+		err := tx.Model(&model.BillingOrder{}).Where("user_id = ? AND skill_session_key = ? AND task_id <> '' AND status IN ?", modelOrder.UserID, modelOrder.SkillSessionKey, []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning, model.BillingStatusUncertain}).Count(&pending).Error
+		if err != nil || pending > 0 {
+			return err
+		}
 	}
 	return refundBillingOrder(tx, *order, errorText)
 }
