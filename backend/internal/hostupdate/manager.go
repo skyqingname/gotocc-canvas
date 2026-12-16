@@ -27,7 +27,6 @@ type Config struct {
 	ComposeFile  string
 	EnvFile      string
 	StateDir     string
-	BackupDir    string
 	HealthURL    string
 	GitHubToken  string
 	StableWindow time.Duration
@@ -56,7 +55,6 @@ type persistedState struct {
 	Sources         Sources      `json:"sources"`
 	SourceProbe     *SourceProbe `json:"sourceProbe,omitempty"`
 	LatestRelease   *Release     `json:"latestRelease,omitempty"`
-	LastBackup      *Backup      `json:"lastBackup,omitempty"`
 	RollbackVersion string       `json:"rollbackVersion,omitempty"`
 	Operation       Operation    `json:"operation"`
 }
@@ -86,9 +84,6 @@ func NewManager(config Config) (*Manager, error) {
 	if config.StateDir == "" {
 		config.StateDir = "/var/lib/open-ai-canvas-updater"
 	}
-	if config.BackupDir == "" {
-		config.BackupDir = filepath.Join(config.InstallDir, "backups")
-	}
 	if config.StableWindow <= 0 {
 		config.StableWindow = 30 * time.Second
 	}
@@ -97,9 +92,6 @@ func NewManager(config Config) (*Manager, error) {
 	}
 	if err := os.MkdirAll(config.StateDir, 0o700); err != nil {
 		return nil, fmt.Errorf("创建更新器状态目录：%w", err)
-	}
-	if err := os.MkdirAll(config.BackupDir, 0o700); err != nil {
-		return nil, fmt.Errorf("创建备份目录：%w", err)
 	}
 	manager := &Manager{
 		config:     config,
@@ -245,8 +237,8 @@ func (m *Manager) StartRollback(reason string) (Status, error) {
 	if m.busyLocked() {
 		return m.snapshotLocked(), ErrBusy
 	}
-	if m.state.RollbackVersion == "" || m.state.LastBackup == nil {
-		return m.snapshotLocked(), errors.New("没有可用的回退版本或已校验备份")
+	if m.state.RollbackVersion == "" {
+		return m.snapshotLocked(), errors.New("没有可回退的旧版本")
 	}
 	current, err := m.currentVersion()
 	if err != nil {
@@ -263,8 +255,7 @@ func (m *Manager) StartRollback(reason string) (Status, error) {
 		Logs:          []LogEntry{{At: now, Phase: PhaseRollingBack, Message: "管理员发起人工回退：" + strings.TrimSpace(reason)}},
 	}
 	_ = m.saveStateLocked()
-	backup := *m.state.LastBackup
-	go m.runRollback(target, backup, false)
+	go m.runRollback(target, false)
 	return m.snapshotLocked(), nil
 }
 
@@ -306,13 +297,6 @@ func (m *Manager) runUpdate(fromVersion, targetVersion string, sources Sources) 
 		return
 	}
 
-	// 最终备份必须包含旧服务退出前的全部写入；镜像下载不占用停服窗口。
-	m.setPhase(PhaseBackingUp, "创建停服后的 PostgreSQL 与数据目录 ZIP 备份")
-	backup, err := m.createBackup(fromVersion)
-	if err != nil {
-		m.failBeforeMigration(err, fromVersion)
-		return
-	}
 	if err := replaceFile(m.composePath(), m.previousComposePath(), 0o600); err != nil {
 		m.failBeforeMigration(fmt.Errorf("保存旧 Compose 配置：%w", err), fromVersion)
 		return
@@ -322,35 +306,34 @@ func (m *Manager) runUpdate(fromVersion, targetVersion string, sources Sources) 
 		return
 	}
 	m.mu.Lock()
-	m.state.LastBackup = &backup
 	m.state.RollbackVersion = fromVersion
 	_ = m.saveStateLocked()
 	m.mu.Unlock()
 
 	m.setPhase(PhaseMigrating, "执行目标版本数据库迁移")
 	if err := m.composeWithImages(nextCompose, targetVersion, targetImages, m.config.StepTimeout, nil, "run", "--rm", "migrate"); err != nil {
-		m.failWithRollback(err, fromVersion, backup)
+		m.failWithRollback(err, fromVersion)
 		return
 	}
 
 	m.setPhase(PhaseSwitching, "切换 Compose 配置与镜像版本")
 	if err := setDeploymentImages(m.envPath(), targetVersion, targetImages); err != nil {
-		m.failWithRollback(err, fromVersion, backup)
+		m.failWithRollback(err, fromVersion)
 		return
 	}
 	if err := replaceFile(nextCompose, m.composePath(), 0o600); err != nil {
 		_ = setEnvValue(m.envPath(), "CANVAS_IMAGE_TAG", strings.TrimPrefix(fromVersion, "v"))
-		m.failWithRollback(err, fromVersion, backup)
+		m.failWithRollback(err, fromVersion)
 		return
 	}
 	if err := m.composeWithImages(m.composePath(), targetVersion, targetImages, m.config.StepTimeout, nil, "up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "600"); err != nil {
-		m.failWithRollback(err, fromVersion, backup)
+		m.failWithRollback(err, fromVersion)
 		return
 	}
 
 	m.setPhase(PhaseVerifying, "验证健康状态、运行版本和稳定窗口")
 	if err := m.verifyHealthy(targetVersion); err != nil {
-		m.failWithRollback(err, fromVersion, backup)
+		m.failWithRollback(err, fromVersion)
 		return
 	}
 	if updaterBinary != "" {
@@ -406,19 +389,19 @@ func (m *Manager) failBeforeMigration(cause error, version string) {
 	m.failWithoutRollback(PhaseFailed, cause)
 }
 
-func (m *Manager) failWithRollback(cause error, targetVersion string, backup Backup) {
+func (m *Manager) failWithRollback(cause error, targetVersion string) {
 	m.mu.Lock()
 	m.state.Operation.Error = safeOperationError(cause)
 	m.state.Operation.AutomaticRollback = true
 	m.state.Operation.Phase = PhaseRollingBack
-	m.appendLogLocked(PhaseRollingBack, "更新失败，正在自动恢复旧版本和数据库备份")
+	m.appendLogLocked(PhaseRollingBack, "更新失败，正在自动恢复旧版本")
 	_ = m.saveStateLocked()
 	m.mu.Unlock()
-	m.runRollback(targetVersion, backup, true)
+	m.runRollback(targetVersion, true)
 }
 
-func (m *Manager) runRollback(targetVersion string, backup Backup, automatic bool) {
-	rollbackErr := m.restorePreviousVersion(targetVersion, backup)
+func (m *Manager) runRollback(targetVersion string, automatic bool) {
+	rollbackErr := m.restorePreviousVersion(targetVersion)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now().UTC()
@@ -436,8 +419,9 @@ func (m *Manager) runRollback(targetVersion string, backup Backup, automatic boo
 	_ = m.saveStateLocked()
 }
 
-func (m *Manager) restorePreviousVersion(targetVersion string, backup Backup) error {
-	// 只有前置恢复全部成功，才允许旧服务接触恢复后的数据库。
+// 更新不留数据库备份，回退只恢复旧 Compose、旧部署环境和旧镜像。
+// 目标版本迁移过数据库结构时，旧程序拒绝连接更新后的数据库，回退停在人工介入。
+func (m *Manager) restorePreviousVersion(targetVersion string) error {
 	if err := m.compose(m.composePath(), targetVersion, 5*time.Minute, nil, "stop", "web", "backend", "yingce-agent"); err != nil {
 		return fmt.Errorf("停止待回退服务：%w", err)
 	}
@@ -449,9 +433,6 @@ func (m *Manager) restorePreviousVersion(targetVersion string, backup Backup) er
 	}
 	if err := m.compose(m.composePath(), targetVersion, 2*time.Minute, nil, "config", "--quiet"); err != nil {
 		return fmt.Errorf("校验旧 Compose 配置：%w", err)
-	}
-	if err := m.restoreDatabase(backup); err != nil {
-		return err
 	}
 	if err := m.compose(m.composePath(), targetVersion, m.config.StepTimeout, nil, "up", "-d", "--pull", "never", "--remove-orphans", "--wait", "--wait-timeout", "600"); err != nil {
 		return err
@@ -472,7 +453,6 @@ func (m *Manager) snapshotLocked() Status {
 		CurrentVersion:  current,
 		LatestRelease:   cloneRelease(m.state.LatestRelease),
 		Checks:          checks,
-		LastBackup:      cloneBackup(m.state.LastBackup),
 		RollbackVersion: m.state.RollbackVersion,
 		Operation:       cloneOperation(m.state.Operation),
 	}
@@ -486,7 +466,6 @@ func (m *Manager) checks(current string, currentErr error) []Check {
 	items := []Check{
 		{Key: "updater", Label: "Host Updater", Status: "passed", Detail: runtime.GOOS + "/" + runtime.GOARCH, Blocking: true},
 		{Key: "version", Label: "当前版本", Status: "passed", Detail: current, Blocking: true},
-		{Key: "backup", Label: "数据库备份 ZIP", Status: "pending", Detail: "开始更新后自动创建并校验", Blocking: true},
 		{Key: "images", Label: "目标镜像", Status: "pending", Detail: "拉取后校验仓库摘要", Blocking: true},
 		{Key: "migration", Label: "数据库迁移", Status: "pending", Detail: "在旧服务完全停止后执行", Blocking: true},
 	}
@@ -495,10 +474,6 @@ func (m *Manager) checks(current string, currentErr error) []Check {
 		items[1].Detail = currentErr.Error()
 	} else if current != "" && !IsReleaseVersion(current) {
 		items[1].Detail = current + " · 非正式镜像标签，可切换到正式 Release"
-	}
-	if m.state.LastBackup != nil {
-		items[2].Status = "passed"
-		items[2].Detail = m.state.LastBackup.ID + " · " + m.state.LastBackup.Checksum
 	}
 	return items
 }
@@ -600,15 +575,6 @@ func cloneRelease(value *Release) *Release {
 		return nil
 	}
 	cloned := *value
-	return &cloned
-}
-
-func cloneBackup(value *Backup) *Backup {
-	if value == nil {
-		return nil
-	}
-	cloned := *value
-	cloned.Path = ""
 	return &cloned
 }
 

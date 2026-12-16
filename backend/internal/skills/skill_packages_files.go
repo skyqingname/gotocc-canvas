@@ -135,7 +135,25 @@ func (s *Service) loadSkillPackageSnapshot(userID string, skillID string) (*skil
 	if err != nil {
 		return nil, err
 	}
+	if err := s.requireSealedSkillContentAccess(userID, skill); err != nil {
+		return nil, err
+	}
 	return s.skillPackageSnapshot(skill)
+}
+
+// requireSealedSkillContentAccess 拦住非管理员读取封装技能的文件列表、文件内容、下载和检索。
+func (s *Service) requireSealedSkillContentAccess(userID string, skill *model.Skill) error {
+	if !skill.Sealed {
+		return nil
+	}
+	admin, err := s.IsAdministrator(userID)
+	if err != nil {
+		return err
+	}
+	if !admin {
+		return kernel.Forbidden("该技能内容不公开")
+	}
+	return nil
 }
 
 // skillPackageSnapshot 读取技能当前版本的文件快照；调用方负责先完成可见性或管理员校验。

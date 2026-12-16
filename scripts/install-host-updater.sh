@@ -83,7 +83,7 @@ ensure_token() {
 install_service() {
     local temporary_service
     install -d -m 0755 "$SOCKET_DIR"
-    install -d -m 0700 /var/lib/open-ai-canvas-updater "${INSTALL_DIR}/backups"
+    install -d -m 0700 /var/lib/open-ai-canvas-updater
     temporary_service="$(mktemp)"
     printf '%s\n' \
         '[Unit]' \

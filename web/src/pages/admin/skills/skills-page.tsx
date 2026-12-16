@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { Select } from "@/components/ui/base/select";
+import { formatCredits } from "@/constant/credits";
 import { GitHubSkillSource } from "@/components/skills/github-skill-source";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { SkillEditorDrawer } from "@/pages/skills/skill-editor-drawer";
@@ -144,6 +145,7 @@ export default function AdminSkillsPage() {
                                     {skill.skillName}
                                 </button>
                                 {skill.isPrivate ? <AdminFieldTag>私有</AdminFieldTag> : null}
+                                {skill.sealed ? <AdminFieldTag>{`封装 · 每次 ${formatCredits(skill.feeMicrocredits)} 积分`}</AdminFieldTag> : null}
                                 {skill.adminInfoEditedAt || skill.adminContentEditedAt ? <AdminStatusBadge label="后台改过" tone="info" title={adminEditTitle(skill)} /> : null}
                             </div>
                         }

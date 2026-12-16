@@ -2,7 +2,7 @@ import type { CreationConversation, CreationMessage } from "@/pages/create/creat
 import type { HistoryDetail } from "./api/creation-history";
 
 const messageFields =
-    "id role mode content reasoning createdAt status model resultStorageKeys error generationErrorCode generationOperation attachments references settings taskIds clientOperationId retryOf attemptGroupId generationStage generationEffectKeys errorKind mediaRecoverable syncInterrupted".split(
+    "id role mode content reasoning createdAt status model resultStorageKeys error generationErrorCode generationOperation attachments references settings sealedSkill taskIds clientOperationId retryOf attemptGroupId generationStage generationEffectKeys errorKind mediaRecoverable syncInterrupted".split(
         " ",
     );
 const referenceFields = "id name type storageKey previewStorageKey bytes width height durationMs nodeId kind label title text active sourceType assetId category mentionToken attachmentId toolId toolType toolIcon".split(" ");

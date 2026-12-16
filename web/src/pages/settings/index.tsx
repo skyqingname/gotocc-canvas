@@ -1,5 +1,5 @@
 import { App, Button } from "antd";
-import { ArrowLeft, Boxes, Bug, Cloud, Inbox, MessageSquareText, RadioTower, ShieldCheck, SlidersHorizontal, UserRound, Workflow, BookMarked } from "lucide-react";
+import { ArrowLeft, Boxes, Bug, Cloud, Inbox, KeyRound, MessageSquareText, RadioTower, ShieldCheck, SlidersHorizontal, UserRound, Workflow, BookMarked } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -22,10 +22,11 @@ import { ProfilePane } from "./profile-pane";
 import { FeedbackInboxPane } from "./feedback-inbox-pane";
 import { ArkAssetsPane } from "./ark-assets-pane";
 import { PreferencesPane } from "./preferences-pane";
+import { ApiKeysPane } from "./api-keys-pane";
 import { arkPortraitOverviewQueryKey, getArkPortraitOverview } from "@/services/api/ark-portraits";
 import "./settings-page.css";
 
-type ConfigSectionKey = "profile" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "ark-assets" | "diagnostics" | "feedbacks";
+type ConfigSectionKey = "profile" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "ark-assets" | "api-keys" | "diagnostics" | "feedbacks";
 type ConfigSectionGroup = "general" | "creation" | "integrations" | "support";
 
 const configSectionGroups: ConfigSectionGroup[] = ["general", "creation", "integrations", "support"];
@@ -44,6 +45,7 @@ const configSections: Array<{ key: ConfigSectionKey; group: ConfigSectionGroup; 
     { key: "runninghub", group: "integrations", icon: <Workflow className="size-4" /> },
     { key: "storage", group: "integrations", icon: <Cloud className="size-4" /> },
     { key: "ark-assets", group: "integrations", icon: <ShieldCheck className="size-4" /> },
+    { key: "api-keys", group: "integrations", icon: <KeyRound className="size-4" /> },
     { key: "feedbacks", group: "support", icon: <Inbox className="size-4" /> },
     { key: "diagnostics", group: "support", icon: <Bug className="size-4" /> },
 ];
@@ -218,6 +220,19 @@ export default function SettingsPage() {
         "ark-assets": (
             <SettingsPane>
                 <ArkAssetsPane />
+            </SettingsPane>
+        ),
+        "api-keys": (
+            <SettingsPane>
+                <div className="settings-pane-header">
+                    <div className="min-w-0">
+                        <h2>{t("settings.sections.api-keys.label")}</h2>
+                        <p>{t("account.settings.apiKeysDescription")}</p>
+                    </div>
+                </div>
+                <div className="settings-section">
+                    <ApiKeysPane />
+                </div>
             </SettingsPane>
         ),
         feedbacks: (

@@ -1,6 +1,6 @@
 import { http } from "./request";
 
-export type UpdatePhase = "idle" | "checking" | "ready" | "no_update" | "preflight" | "backing_up" | "pulling" | "draining" | "migrating" | "switching" | "verifying" | "succeeded" | "rolling_back" | "rolled_back" | "failed" | "manual_intervention";
+export type UpdatePhase = "idle" | "checking" | "ready" | "no_update" | "preflight" | "pulling" | "draining" | "migrating" | "switching" | "verifying" | "succeeded" | "rolling_back" | "rolled_back" | "failed" | "manual_intervention";
 
 export type SystemUpdateRelease = {
     version: string;
@@ -17,15 +17,6 @@ export type SystemUpdateCheck = {
     status: "passed" | "pending" | "failed" | string;
     detail?: string;
     blocking: boolean;
-};
-
-export type SystemUpdateBackup = {
-    id: string;
-    path: string;
-    checksum: string;
-    size: number;
-    createdAt: string;
-    version: string;
 };
 
 export type SystemUpdateLog = {
@@ -59,7 +50,6 @@ export type SystemUpdateStatus = {
     latestRelease?: SystemUpdateRelease;
     updateAvailable: boolean;
     checks: SystemUpdateCheck[];
-    lastBackup?: SystemUpdateBackup;
     rollbackVersion?: string;
     operation: SystemUpdateOperation;
 };

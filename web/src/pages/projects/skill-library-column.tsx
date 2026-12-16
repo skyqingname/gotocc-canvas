@@ -21,7 +21,8 @@ export function SkillLibraryColumn({ open, selectedId, onSelect }: { open: boole
         enabled: open,
         staleTime: 30_000,
     });
-    const skills = catalog.data?.pages.flatMap((page) => page.skills) || [];
+    // 封装技能不进短剧项目，技能库列只列可读正文的技能。
+    const skills = (catalog.data?.pages.flatMap((page) => page.skills) || []).filter((skill) => !skill.sealed);
     return (
         <aside>
             <Input size="small" prefix={<Search className="size-3.5" />} allowClear placeholder="搜索技能库" value={keyword} onChange={(event) => setKeyword(event.target.value)} />

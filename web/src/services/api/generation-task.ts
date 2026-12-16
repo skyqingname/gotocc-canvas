@@ -53,6 +53,8 @@ type BackendGenerationTaskOptions = {
     streamText?: boolean;
     /** 思考档位或意图（auto/deep）；不传时由模型默认值决定。 */
     thinkingLevel?: ThinkingRequest;
+    /** 封装技能 ID：只用于文本任务，正文由后端在服务器上注入，前端不读取。 */
+    sealedSkillId?: string;
     clientOperationId?: string;
     retryOf?: string;
     retryContextsByBatchIndex?: Array<{ retryOf: string; attemptGroupId: string; clientOperationId: string }>;
@@ -96,6 +98,7 @@ export async function runBackendGenerationTask(
         onTextDelta,
         streamText,
         thinkingLevel,
+        sealedSkillId,
         clientOperationId,
         retryOf,
         attemptGroupId,
@@ -108,7 +111,7 @@ export async function runBackendGenerationTask(
     const prepared = await prepareGenerationReferences({ config, mode, referenceImages, referenceVideos, referenceAudios, mask });
     throwIfAborted(signal);
     return createAndWaitGenerationTask(
-        { projectId, mode, prompt, config, referenceImages, referenceVideos, referenceAudios, textHistory, signal, metadata, onTaskUpdate, onTextDelta, streamText, thinkingLevel, clientOperationId, retryOf, attemptGroupId },
+        { projectId, mode, prompt, config, referenceImages, referenceVideos, referenceAudios, textHistory, signal, metadata, onTaskUpdate, onTextDelta, streamText, thinkingLevel, sealedSkillId, clientOperationId, retryOf, attemptGroupId },
         prepared,
         dependencies,
     );
@@ -336,6 +339,7 @@ function backendGenerationTaskInput(options: BackendGenerationTaskOptions, prepa
             capabilityOptions: logicalModelId ? logicalCapabilityOptions(config, mode) : undefined,
             textHistory: options.textHistory,
             ...(mode === "text" ? { textOptions: { stream: options.streamText !== false, ...(options.thinkingLevel ? { thinkingLevel: options.thinkingLevel } : {}) } } : {}),
+            ...(options.sealedSkillId ? { sealedSkillId: options.sealedSkillId } : {}),
             referenceImages: prepared.referenceImages,
             referenceVideos: prepared.referenceVideos,
             referenceAudios: prepared.referenceAudios,

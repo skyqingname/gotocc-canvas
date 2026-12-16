@@ -30,7 +30,7 @@ export type AdminSkillList = {
     categories: SkillCategory[];
 };
 
-/** 后台可改的基本信息：正文走文件编辑，公开状态由作者决定。 */
+/** 后台可改的基本信息和封装收费设置：正文走文件编辑，公开状态由作者决定。 */
 export type AdminSkillInfoInput = {
     skillName: string;
     description: string;
@@ -38,6 +38,10 @@ export type AdminSkillInfoInput = {
     markdownUrl: string;
     showcaseMedia: SkillShowcaseMedia[];
     extraInfo: string;
+    sealed: boolean;
+    feeMicrocredits: number;
+    sharePartner: string;
+    shareBasisPoints: number;
 };
 
 export type AdminSaveSkillFilesResult = { skill: AdminSkill; files: SkillPackageFile[]; changed: boolean };

@@ -86,6 +86,11 @@ type SkillItem struct {
 	LibraryCategoryID string               `json:"libraryCategoryId,omitempty"`
 	// AgentMode 只对已安装或自建的技能有意义：auto 允许 Agent 自动发现，manual 只在点名或固定时使用。
 	AgentMode string `json:"agentMode,omitempty"`
+	// Sealed / FeeMicrocredits 对所有人可见；分成方和分成比例只在管理员读取时填写。
+	Sealed           bool    `json:"sealed"`
+	FeeMicrocredits  int64   `json:"feeMicrocredits"`
+	SharePartner     *string `json:"sharePartner,omitempty"`
+	ShareBasisPoints *int64  `json:"shareBasisPoints,omitempty"`
 }
 
 // AddedSkillReference is the small contract used by the runtime catalog.
@@ -103,6 +108,8 @@ type AddedSkillReference struct {
 	IsAdded     bool   `json:"isAdded"`
 	IsOwner     bool   `json:"isOwner"`
 	AgentMode   string `json:"agentMode,omitempty"`
+	// Sealed 让前端把封装技能排除在 @、Agent、短剧等运行时技能列表之外。
+	Sealed bool `json:"sealed"`
 }
 
 type SkillCategory struct {
@@ -143,6 +150,15 @@ type SkillMutationRequest struct {
 	MarkdownURL   string               `json:"markdownUrl"`
 	ShowcaseMedia []SkillShowcaseMedia `json:"showcaseMedia"`
 	ExtraInfo     string               `json:"extraInfo"`
+	SkillSealing
+}
+
+// SkillSealing 是管理员配置的封装与分成参数。技能费按次收取，分成比例以万分之一为单位。
+type SkillSealing struct {
+	Sealed           bool   `json:"sealed"`
+	FeeMicrocredits  int64  `json:"feeMicrocredits"`
+	SharePartner     string `json:"sharePartner"`
+	ShareBasisPoints int64  `json:"shareBasisPoints"`
 }
 
 func (s *Service) Skills(userID string, req SkillListRequest) (*SkillList, error) {
@@ -218,7 +234,7 @@ func (s *Service) AddedSkills(userID string) ([]AddedSkillReference, error) {
 		references = append(references, AddedSkillReference{
 			SkillID: item.SkillID, SkillName: item.SkillName, Description: item.Description,
 			VersionID: item.VersionID, Version: item.Version, Tag: item.Tag,
-			IsLike: item.IsLike, IsAdded: item.IsAdded, IsOwner: item.IsOwner, AgentMode: item.AgentMode,
+			IsLike: item.IsLike, IsAdded: item.IsAdded, IsOwner: item.IsOwner, AgentMode: item.AgentMode, Sealed: item.Sealed,
 		})
 	}
 	return references, nil
@@ -254,6 +270,7 @@ func (s *Service) CreateSkill(userID string, req SkillMutationRequest) (*SkillIt
 	}
 	skill.ShowcaseMediaJSON = mediaJSON
 	skill.ExtraInfo = normalized.ExtraInfo
+	applySkillSealing(skill, normalized.SkillSealing)
 	if err := s.repo.SaveSkill(skill); err != nil {
 		return nil, err
 	}
@@ -280,6 +297,7 @@ func (s *Service) UpdateSkill(userID string, id string, req SkillMutationRequest
 	skill.MarkdownURL = normalized.MarkdownURL
 	skill.ShowcaseMediaJSON = mediaJSON
 	skill.ExtraInfo = normalized.ExtraInfo
+	applySkillSealing(skill, normalized.SkillSealing)
 	if skill.SourceType == "markdown" || skill.SourceType == "builtin" || skill.SourceType == "" {
 		if err := s.updateSingleMarkdownSkill(skill, normalized); err != nil {
 			return nil, err
@@ -401,6 +419,10 @@ func (s *Service) skillItems(userID string, skills []model.Skill, includeInstruc
 	for _, state := range states {
 		stateBySkillID[state.SkillID] = state
 	}
+	admin, err := s.IsAdministrator(userID)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]SkillItem, 0, len(skills))
 	for _, skill := range skills {
 		showcaseMedia, err := parseShowcaseMedia(skill.ShowcaseMediaJSON)
@@ -441,7 +463,16 @@ func (s *Service) skillItems(userID string, skills []model.Skill, includeInstruc
 			EffectiveUser: SkillEffectiveUser{Name: ownerName, AvatarURL: ownerAvatarURL, UID: skill.OwnerID}, ShowcaseMedia: showcaseMedia,
 			AddedCount: metric.AddedCount, ExtraInfo: skill.ExtraInfo, IsAdded: state.Added || skill.OwnerID == userID, IsOwner: skill.OwnerID == userID,
 			LibraryCategoryID: state.LibraryCategoryID, AgentMode: agentMode,
+			Sealed: skill.Sealed, FeeMicrocredits: skill.FeeMicrocredits,
 		})
+		item := &items[len(items)-1]
+		if admin {
+			item.SharePartner, item.ShareBasisPoints = &skill.SharePartner, &skill.ShareBasisPoints
+		} else if skill.Sealed {
+			// 封装技能的正文、正文外链和来源仓库都能还原内容，非管理员一律不返回。
+			item.Instruction, item.MarkdownURL = "", ""
+			item.SourceURL, item.SourceRef, item.SourceSubdir, item.SourceCommit = "", "", "", ""
+		}
 	}
 	return items, nil
 }
@@ -563,11 +594,35 @@ func normalizeSkillMutationRequest(req SkillMutationRequest, requireInstruction 
 			return req, "", kernel.BadAuthRequest("展示媒体地址过长")
 		}
 	}
+	sealing, err := normalizeSkillSealing(req.SkillSealing)
+	if err != nil {
+		return req, "", err
+	}
+	req.SkillSealing = sealing
 	mediaJSON, err := json.Marshal(req.ShowcaseMedia)
 	if err != nil {
 		return req, "", err
 	}
 	return req, string(mediaJSON), nil
+}
+
+func normalizeSkillSealing(sealing SkillSealing) (SkillSealing, error) {
+	sealing.SharePartner = strings.TrimSpace(sealing.SharePartner)
+	if sealing.FeeMicrocredits < 0 {
+		return sealing, kernel.BadAuthRequest("技能费不能为负数")
+	}
+	if utf8.RuneCountInString(sealing.SharePartner) > 120 {
+		return sealing, kernel.BadAuthRequest("分成方不能超过 120 个字符")
+	}
+	if sealing.ShareBasisPoints < 0 || sealing.ShareBasisPoints > 10000 {
+		return sealing, kernel.BadAuthRequest("分成比例必须在 0-10000（万分之一）之间")
+	}
+	return sealing, nil
+}
+
+func applySkillSealing(skill *model.Skill, sealing SkillSealing) {
+	skill.Sealed, skill.FeeMicrocredits = sealing.Sealed, sealing.FeeMicrocredits
+	skill.SharePartner, skill.ShareBasisPoints = sealing.SharePartner, sealing.ShareBasisPoints
 }
 
 func validSkillURL(value string) bool {

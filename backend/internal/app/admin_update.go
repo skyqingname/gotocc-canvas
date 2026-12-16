@@ -121,7 +121,7 @@ func (s *Service) AdminRollbackUpdate(ctx context.Context, actor *model.User, re
 	}
 	status, err := s.updateManager.Rollback(ctx, reason)
 	if err != nil {
-		return status, WrapAppError(http.StatusConflict, "无法开始回退，请检查备份和当前状态", err)
+		return status, WrapAppError(http.StatusConflict, "无法开始回退，请检查当前状态", err)
 	}
 	return status, nil
 }

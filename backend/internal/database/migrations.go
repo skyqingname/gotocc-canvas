@@ -42,6 +42,8 @@ type SchemaStatus struct {
 	Expected       int64 `json:"expected"`
 	YingceCurrent  int64 `json:"yingceCurrent"`
 	YingceExpected int64 `json:"yingceExpected"`
+	GotoccCurrent  int64 `json:"gotoccCurrent"`
+	GotoccExpected int64 `json:"gotoccExpected"`
 	Ready          bool  `json:"ready"`
 }
 
@@ -1443,6 +1445,9 @@ func MigrateSchema(db *gorm.DB) error {
 				return err
 			}
 		}
+		if err := applyGotoccSchemaMigrations(tx); err != nil {
+			return err
+		}
 		return RequireSchemaVersion(tx)
 	})
 }
@@ -1537,6 +1542,10 @@ func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
 			return status, fmt.Errorf("读取出彩数据库结构版本：%w", err)
 		}
 	}
+	gotoccReady, err := readGotoccSchemaStatus(db, &status)
+	if err != nil {
+		return status, err
+	}
 	if status.Current != status.Expected {
 		return status, nil
 	}
@@ -1562,7 +1571,7 @@ func ReadSchemaStatus(db *gorm.DB) (SchemaStatus, error) {
 			return status, err
 		}
 	}
-	status.Ready = true
+	status.Ready = gotoccReady
 	return status, nil
 }
 
