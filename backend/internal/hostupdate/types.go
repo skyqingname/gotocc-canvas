@@ -10,7 +10,6 @@ const (
 	PhaseReady              Phase = "ready"
 	PhaseNoUpdate           Phase = "no_update"
 	PhasePreflight          Phase = "preflight"
-	PhaseBackingUp          Phase = "backing_up"
 	PhasePulling            Phase = "pulling"
 	PhaseDraining           Phase = "draining"
 	PhaseMigrating          Phase = "migrating"
@@ -25,7 +24,7 @@ const (
 
 func (p Phase) Active() bool {
 	switch p {
-	case PhaseChecking, PhasePreflight, PhaseBackingUp, PhasePulling, PhaseDraining, PhaseMigrating, PhaseSwitching, PhaseVerifying, PhaseRollingBack:
+	case PhaseChecking, PhasePreflight, PhasePulling, PhaseDraining, PhaseMigrating, PhaseSwitching, PhaseVerifying, PhaseRollingBack:
 		return true
 	default:
 		return false
@@ -47,15 +46,6 @@ type Check struct {
 	Status   string `json:"status"`
 	Detail   string `json:"detail,omitempty"`
 	Blocking bool   `json:"blocking"`
-}
-
-type Backup struct {
-	ID        string    `json:"id"`
-	Path      string    `json:"path"`
-	Checksum  string    `json:"checksum"`
-	Size      int64     `json:"size"`
-	CreatedAt time.Time `json:"createdAt"`
-	Version   string    `json:"version"`
 }
 
 type LogEntry struct {
@@ -89,7 +79,6 @@ type Status struct {
 	LatestRelease   *Release     `json:"latestRelease,omitempty"`
 	UpdateAvailable bool         `json:"updateAvailable"`
 	Checks          []Check      `json:"checks"`
-	LastBackup      *Backup      `json:"lastBackup,omitempty"`
 	RollbackVersion string       `json:"rollbackVersion,omitempty"`
 	Operation       Operation    `json:"operation"`
 }

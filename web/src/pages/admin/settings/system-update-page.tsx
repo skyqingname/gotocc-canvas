@@ -1,5 +1,5 @@
 import { App, Button, Input, Skeleton } from "antd";
-import { AlertTriangle, Archive, BadgeCheck, Circle, ExternalLink, History, RefreshCw, RotateCcw, ServerCog, ShieldCheck } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Circle, ExternalLink, History, RefreshCw, RotateCcw, ServerCog, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { checkSystemUpdate, getSystemUpdateStatus, rollbackSystemUpdate, startSystemUpdate, type SystemUpdateStatus, type UpdatePhase } from "@/services/api/system-update";
@@ -7,7 +7,7 @@ import { AdminPageFrame } from "../components/admin-shell";
 import { AdminStatusBadge, SettingsSectionCard } from "../components/admin-ui";
 import { SystemUpdateSourcesPanel } from "./components/system-update-sources";
 
-const activePhases = new Set<UpdatePhase>(["checking", "preflight", "backing_up", "pulling", "draining", "migrating", "switching", "verifying", "rolling_back"]);
+const activePhases = new Set<UpdatePhase>(["checking", "preflight", "pulling", "draining", "migrating", "switching", "verifying", "rolling_back"]);
 
 const phaseLabels: Record<UpdatePhase, string> = {
     idle: "等待检查",
@@ -15,7 +15,6 @@ const phaseLabels: Record<UpdatePhase, string> = {
     ready: "可更新",
     no_update: "已是最新",
     preflight: "前置检查",
-    backing_up: "正在备份",
     pulling: "拉取镜像",
     draining: "停止旧服务",
     migrating: "迁移数据库",
@@ -100,8 +99,8 @@ export default function SystemUpdatePage() {
             width: 560,
             content: (
                 <div className="space-y-3 text-sm text-foreground/70">
-                    <p>系统会先下载并校验目标文件和镜像，再停止旧服务、创建最终备份、执行迁移并切换镜像。</p>
-                    <p>更新期间站点会短暂不可用。任何前置检查失败都不会切换服务；切换后验证失败会自动恢复旧版本和数据库。</p>
+                    <p>系统会先下载并校验目标文件和镜像，再停止旧服务、执行迁移并切换镜像。更新不保留数据库备份。</p>
+                    <p>更新期间站点会短暂不可用。任何前置检查失败都不会切换服务；切换后验证失败会自动恢复旧版本，目标版本改过数据库结构时需人工处理。</p>
                 </div>
             ),
             okText: "确认并开始更新",
@@ -130,7 +129,7 @@ export default function SystemUpdatePage() {
             width: 520,
             content: (
                 <div className="space-y-3">
-                    <p className="text-sm text-foreground/65">回退会停止当前服务、恢复最近一次已校验数据库备份并重新启动旧镜像。请先确认备份时间与业务影响。</p>
+                    <p className="text-sm text-foreground/65">回退会停止当前服务、恢复上一版本的配置并重新启动旧镜像，不恢复数据库。当前版本改过数据库结构时旧版本无法启动，需人工处理。</p>
                     <Input.TextArea rows={3} maxLength={300} showCount placeholder="填写回退原因（必填）" onChange={(event) => (reason = event.target.value)} />
                 </div>
             ),
@@ -151,7 +150,7 @@ export default function SystemUpdatePage() {
 
     if (loading) {
         return (
-            <AdminPageFrame title="系统更新" description="检查发布版本，并在备份、迁移和健康验证保护下完成在线更新。" scroll>
+            <AdminPageFrame title="系统更新" description="检查发布版本，并在迁移和健康验证保护下完成在线更新。" scroll>
                 <div className="admin-settings-stack admin-system-update">
                     <Skeleton active paragraph={{ rows: 12 }} />
                 </div>
@@ -162,7 +161,7 @@ export default function SystemUpdatePage() {
     return (
         <AdminPageFrame
             title="系统更新"
-            description="检查 GitHub Release，并在完成备份、迁移和健康验证后切换版本。"
+            description="检查 GitHub Release，并在完成迁移和健康验证后切换版本。"
             scroll
             actions={
                 <Button icon={<RefreshCw className="size-4" />} loading={checking} disabled={operationActive || sourceDirty || !status?.supported} onClick={() => void requestCheck()}>
@@ -194,7 +193,7 @@ export default function SystemUpdatePage() {
                         status={<PhaseBadge phase={status?.operation.phase ?? "idle"} />}
                         footer={
                             <>
-                                <span className="text-xs leading-5 text-foreground/50">每次在线更新都会重新备份数据库，并校验镜像摘要、迁移结果和服务健康状态。</span>
+                                <span className="text-xs leading-5 text-foreground/50">每次在线更新都会校验镜像摘要、迁移结果和服务健康状态，不保留数据库备份。</span>
                                 <Button type="primary" loading={starting} disabled={!status?.connected || !status.updateAvailable || operationActive || sourceDirty || blockingCheckFailed} onClick={requestStart}>
                                     开始更新
                                 </Button>
@@ -283,13 +282,13 @@ export default function SystemUpdatePage() {
 
                 <SettingsSectionCard
                     layout="stacked"
-                    icon={<Archive className="size-4" />}
-                    title="备份与回退"
-                    description="只使用最近一次通过 ZIP 结构与 SHA-256 校验的备份。"
-                    status={{ label: status?.lastBackup ? "备份已校验" : "暂无备份", color: status?.lastBackup ? "success" : "warning" }}
+                    icon={<RotateCcw className="size-4" />}
+                    title="回退"
+                    description="回退恢复上一版本的配置与镜像，不恢复数据库。"
+                    status={{ label: status?.rollbackVersion ? "可回退" : "暂无可回退版本", color: status?.rollbackVersion ? "success" : "warning" }}
                     footer={
                         <>
-                            <span className="text-xs text-foreground/50">人工回退同样会执行停服、数据库恢复、旧镜像启动和健康验证。</span>
+                            <span className="text-xs text-foreground/50">人工回退同样会执行停服、旧镜像启动和健康验证。</span>
                             <Button danger icon={<RotateCcw className="size-4" />} disabled={!status?.rollbackVersion || operationActive || !status?.connected} onClick={requestRollback}>
                                 回退到上一版本
                             </Button>
@@ -297,21 +296,13 @@ export default function SystemUpdatePage() {
                     }
                 >
                     <div className="admin-system-update-backup">
-                        {status?.lastBackup ? (
+                        {status?.rollbackVersion ? (
                             <dl>
-                                <dt>备份编号</dt>
-                                <dd>{status.lastBackup.id}</dd>
-                                <dt>来源版本</dt>
-                                <dd>{status.lastBackup.version}</dd>
-                                <dt>创建时间</dt>
-                                <dd>{formatDate(status.lastBackup.createdAt)}</dd>
-                                <dt>文件大小</dt>
-                                <dd>{formatBytes(status.lastBackup.size)}</dd>
-                                <dt>SHA-256</dt>
-                                <dd className="admin-monospace">{status.lastBackup.checksum}</dd>
+                                <dt>上一版本</dt>
+                                <dd>{status.rollbackVersion}</dd>
                             </dl>
                         ) : (
-                            <p>首次开始更新时会自动创建数据库与数据目录 ZIP；备份失败将直接中止更新。</p>
+                            <p>完成一次在线更新后，可回退到更新前的版本。</p>
                         )}
                     </div>
                 </SettingsSectionCard>
@@ -360,13 +351,6 @@ function formatDate(value?: string) {
 function formatTime(value: string) {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "—" : date.toLocaleTimeString("zh-CN", { hour12: false });
-}
-
-function formatBytes(value: number) {
-    if (!Number.isFinite(value) || value <= 0) return "—";
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
-    return `${(value / 1024 ** index).toFixed(index > 1 ? 2 : 0)} ${units[index]}`;
 }
 
 function isReleaseVersion(value?: string) {

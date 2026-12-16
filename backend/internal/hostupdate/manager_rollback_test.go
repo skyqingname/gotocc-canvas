@@ -1,11 +1,6 @@
 package hostupdate
 
 import (
-	"archive/tar"
-	"archive/zip"
-	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -23,7 +18,7 @@ type rollbackDockerCall struct {
 	Tag  string
 }
 
-// Every Docker invocation stays in this test executable, including pg_restore's stdin.
+// Every Docker invocation stays in this test executable.
 func TestRollbackDockerHelper(t *testing.T) {
 	if os.Getenv("HOSTUPDATE_DOCKER_HELPER") != "1" {
 		return
@@ -42,20 +37,9 @@ func TestRollbackDockerHelper(t *testing.T) {
 	if err != nil {
 		os.Exit(2)
 	}
-	for _, step := range []string{"stop", "config", "dropdb", "createdb", "pg_restore", "up"} {
-		if !slices.Contains(args, step) {
-			continue
-		}
-		if step == "pg_restore" {
-			input, readErr := io.ReadAll(os.Stdin)
-			if readErr != nil || os.WriteFile(os.Getenv("HOSTUPDATE_RESTORED_DATABASE"), input, 0o600) != nil {
-				os.Exit(2)
-			}
-		}
-		if step == os.Getenv("HOSTUPDATE_DOCKER_FAILURE") {
-			if os.Getenv("HOSTUPDATE_SILENT_FAILURE") != "1" {
-				_, _ = io.WriteString(os.Stderr, step+" fixture failure")
-			}
+	for _, step := range []string{"stop", "config", "up"} {
+		if slices.Contains(args, step) && step == os.Getenv("HOSTUPDATE_DOCKER_FAILURE") {
+			_, _ = io.WriteString(os.Stderr, step+" fixture failure")
 			os.Exit(1)
 		}
 	}
@@ -73,7 +57,7 @@ func (transport *rollbackHealthTransport) RoundTrip(*http.Request) (*http.Respon
 	}, nil
 }
 
-func rollbackFixture(t *testing.T) (*Manager, Backup, *rollbackHealthTransport) {
+func rollbackFixture(t *testing.T) (*Manager, string, *rollbackHealthTransport) {
 	t.Helper()
 	root := t.TempDir()
 	installDir := filepath.Join(root, "canvas installation")
@@ -96,9 +80,7 @@ func rollbackFixture(t *testing.T) (*Manager, Backup, *rollbackHealthTransport) 
 	t.Setenv("HOSTUPDATE_TEST_BINARY", binary)
 	t.Setenv("HOSTUPDATE_DOCKER_HELPER", "1")
 	t.Setenv("HOSTUPDATE_DOCKER_FAILURE", "")
-	t.Setenv("HOSTUPDATE_SILENT_FAILURE", "")
 	t.Setenv("HOSTUPDATE_DOCKER_CALLS", filepath.Join(root, "docker-calls.jsonl"))
-	t.Setenv("HOSTUPDATE_RESTORED_DATABASE", filepath.Join(root, "restored-database"))
 	transport := &rollbackHealthTransport{}
 	manager := &Manager{
 		config: Config{
@@ -120,45 +102,11 @@ func rollbackFixture(t *testing.T) (*Manager, Backup, *rollbackHealthTransport) 
 			t.Fatal(err)
 		}
 	}
-	backup := Backup{ID: "rollback-fixture", Path: filepath.Join(root, "backup.zip"), Version: "v1.0.0"}
-	file, err := os.Create(backup.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	archive := zip.NewWriter(file)
-	var backendData bytes.Buffer
-	tarWriter := tar.NewWriter(&backendData)
-	if err := tarWriter.WriteHeader(&tar.Header{Name: ".settings-key", Mode: 0o600, Size: 3}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.WriteString(tarWriter, "key"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tarWriter.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for name, data := range map[string][]byte{"metadata.json": []byte(`{"format":1,"version":"v1.0.0"}`), "database.dump": []byte("previous database"), "backend-data.tar": backendData.Bytes()} {
-		if err := writeZipBytes(archive, name, data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := archive.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(backup.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := sha256.Sum256(data)
-	backup.Checksum = "sha256:" + hex.EncodeToString(digest[:])
 	manager.state = persistedState{
-		LastBackup: &backup, RollbackVersion: backup.Version,
-		Operation: Operation{ID: "rollback-fixture", Phase: PhaseRollingBack, Error: "original update failure", Logs: []LogEntry{{Message: "original evidence"}}},
+		RollbackVersion: "v1.0.0",
+		Operation:       Operation{ID: "rollback-fixture", Phase: PhaseRollingBack, Error: "original update failure", Logs: []LogEntry{{Message: "original evidence"}}},
 	}
-	return manager, backup, transport
+	return manager, "v1.0.0", transport
 }
 
 func rollbackCalls(t *testing.T) []rollbackDockerCall {
@@ -183,9 +131,9 @@ func rollbackCalls(t *testing.T) []rollbackDockerCall {
 }
 
 func TestRollbackStopsAfterPrerequisiteFailure(t *testing.T) {
-	for _, failure := range []string{"stop", "missing-compose", "missing-env", "unreadable-compose", "unreadable-env", "config", "checksum", "system-database", "dropdb", "createdb", "pg_restore", "pg_restore-silent"} {
+	for _, failure := range []string{"stop", "missing-compose", "missing-env", "unreadable-compose", "unreadable-env", "config"} {
 		t.Run(failure, func(t *testing.T) {
-			manager, backup, transport := rollbackFixture(t)
+			manager, previous, transport := rollbackFixture(t)
 			switch failure {
 			case "missing-compose":
 				if err := os.Remove(manager.previousComposePath()); err != nil {
@@ -206,19 +154,10 @@ func TestRollbackStopsAfterPrerequisiteFailure(t *testing.T) {
 				if err := os.Mkdir(path, 0o700); err != nil {
 					t.Fatal(err)
 				}
-			case "checksum":
-				backup.Checksum = "invalid-checksum"
-			case "system-database":
-				if err := setEnvValue(manager.previousEnvPath(), "POSTGRES_DB", "postgres"); err != nil {
-					t.Fatal(err)
-				}
-			case "pg_restore-silent":
-				t.Setenv("HOSTUPDATE_DOCKER_FAILURE", "pg_restore")
-				t.Setenv("HOSTUPDATE_SILENT_FAILURE", "1")
 			default:
 				t.Setenv("HOSTUPDATE_DOCKER_FAILURE", failure)
 			}
-			manager.runRollback(backup.Version, backup, true)
+			manager.runRollback(previous, true)
 			calls := rollbackCalls(t)
 			for _, call := range calls {
 				if slices.Contains(call.Args, "up") {
@@ -235,11 +174,8 @@ func TestRollbackStopsAfterPrerequisiteFailure(t *testing.T) {
 			if operation.Phase != PhaseManualIntervention || operation.RollbackError == "" || operation.Error != "original update failure" || !operation.AutomaticRollback || operation.FinishedAt == nil {
 				t.Errorf("rollback failure evidence lost: %+v", operation)
 			}
-			if operation.Logs[0].Message != "original evidence" || manager.state.LastBackup.ID != backup.ID || manager.state.RollbackVersion != backup.Version {
-				t.Fatal("existing operation evidence or backup metadata was changed")
-			}
-			if failure == "pg_restore-silent" && !strings.Contains(operation.RollbackError, "exit status 1") {
-				t.Errorf("pg_restore exit cause was lost: %q", operation.RollbackError)
+			if operation.Logs[0].Message != "original evidence" || manager.state.RollbackVersion != previous {
+				t.Fatal("existing operation evidence or rollback version was changed")
 			}
 			if err := manager.loadState(); err != nil || manager.state.Operation.RollbackError != operation.RollbackError {
 				t.Fatalf("failure result was not persisted: %v", err)
@@ -249,7 +185,7 @@ func TestRollbackStopsAfterPrerequisiteFailure(t *testing.T) {
 }
 
 func TestRollbackManagementAPIKeepsAcceptedRequestAndStatus(t *testing.T) {
-	manager, backup, _ := rollbackFixture(t)
+	manager, previous, _ := rollbackFixture(t)
 	manager.state.Operation.Phase = PhaseIdle
 	t.Setenv("HOSTUPDATE_DOCKER_FAILURE", "stop")
 	token := strings.Repeat("t", 32)
@@ -268,7 +204,7 @@ func TestRollbackManagementAPIKeepsAcceptedRequestAndStatus(t *testing.T) {
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, request)
 	var accepted Status
-	if err := json.Unmarshal(response.Body.Bytes(), &accepted); err != nil || response.Code != http.StatusAccepted || accepted.Operation.Phase != PhaseRollingBack || accepted.Operation.TargetVersion != backup.Version {
+	if err := json.Unmarshal(response.Body.Bytes(), &accepted); err != nil || response.Code != http.StatusAccepted || accepted.Operation.Phase != PhaseRollingBack || accepted.Operation.TargetVersion != previous {
 		t.Fatalf("rollback acceptance contract changed: status=%d payload=%s err=%v", response.Code, response.Body, err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -284,8 +220,8 @@ func TestRollbackManagementAPIKeepsAcceptedRequestAndStatus(t *testing.T) {
 func TestRollbackKeepsSuccessfulRecoveryContract(t *testing.T) {
 	for _, automatic := range []bool{false, true} {
 		t.Run(map[bool]string{false: "manual", true: "automatic"}[automatic], func(t *testing.T) {
-			manager, backup, transport := rollbackFixture(t)
-			manager.runRollback(backup.Version, backup, automatic)
+			manager, previous, transport := rollbackFixture(t)
+			manager.runRollback(previous, automatic)
 			if manager.state.Operation.Phase != PhaseRolledBack || manager.state.Operation.RollbackError != "" || manager.state.Operation.AutomaticRollback != automatic || manager.state.Operation.Error != "original update failure" {
 				t.Fatalf("unexpected recovery result: %+v", manager.state.Operation)
 			}
@@ -306,10 +242,6 @@ func TestRollbackKeepsSuccessfulRecoveryContract(t *testing.T) {
 				if slices.Contains(call.Args, "up") && !slices.Contains(call.Args, "never") {
 					t.Error("rollback attempted to pull images")
 				}
-			}
-			data, err := os.ReadFile(os.Getenv("HOSTUPDATE_RESTORED_DATABASE"))
-			if err != nil || string(data) != "previous database" {
-				t.Fatalf("database restore input was lost: %q, %v", data, err)
 			}
 			if transport.requests < 2 {
 				t.Errorf("stable health verification was skipped: requests=%d", transport.requests)

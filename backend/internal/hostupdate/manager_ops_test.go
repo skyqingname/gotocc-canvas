@@ -1,12 +1,8 @@
 package hostupdate
 
 import (
-	"archive/zip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,18 +10,6 @@ import (
 	"strings"
 	"testing"
 )
-
-type recordingRunner struct {
-	calls [][]string
-}
-
-func (r *recordingRunner) Run(_ context.Context, _ string, args, _ []string, stdout, _ io.Writer) error {
-	r.calls = append(r.calls, append([]string(nil), args...))
-	if stdout != nil {
-		_, _ = io.WriteString(stdout, "backup-fixture")
-	}
-	return nil
-}
 
 func TestSetEnvValuePreservesOtherSettings(t *testing.T) {
 	directory := t.TempDir()
@@ -50,49 +34,6 @@ func TestSetEnvValuePreservesOtherSettings(t *testing.T) {
 	}
 	if stat.Mode().Perm() != 0o640 {
 		t.Fatalf("mode=%o, want 640", stat.Mode().Perm())
-	}
-}
-
-func TestVerifyZipBackupRejectsCorruption(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "backup.zip")
-	file, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	archive := zip.NewWriter(file)
-	for name, content := range map[string]string{
-		"metadata.json":    "{}",
-		"database.dump":    "database",
-		"backend-data.tar": "data",
-	} {
-		entry, createErr := archive.Create(name)
-		if createErr != nil {
-			t.Fatal(createErr)
-		}
-		if _, writeErr := io.WriteString(entry, content); writeErr != nil {
-			t.Fatal(writeErr)
-		}
-	}
-	if err := archive.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hash := sha256.Sum256(data)
-	checksum := "sha256:" + hex.EncodeToString(hash[:])
-	if err := verifyZipBackup(path, checksum); err != nil {
-		t.Fatalf("valid backup rejected: %v", err)
-	}
-	if err := os.WriteFile(path, append(data, byte(1)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := verifyZipBackup(path, checksum); err == nil {
-		t.Fatal("corrupted backup was accepted")
 	}
 }
 
@@ -165,32 +106,6 @@ func TestLatestReleaseStopsWithoutNextLink(t *testing.T) {
 	if release != nil || err == nil || err.Error() != "GitHub 尚未发布可用 Release" || requests != 1 {
 		t.Fatalf("after %d requests, got release %#v and error %v", requests, release, err)
 	}
-}
-
-func TestCreateBackupReadsBackendDataAsRoot(t *testing.T) {
-	installDir := t.TempDir()
-	backupDir := filepath.Join(installDir, "backups")
-	if err := os.MkdirAll(backupDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(installDir, ".env"), []byte("POSTGRES_USER=canvas\nPOSTGRES_DB=canvas\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	runner := &recordingRunner{}
-	manager := &Manager{
-		config: Config{InstallDir: installDir, ComposeFile: "docker-compose.deploy.yml", EnvFile: ".env", BackupDir: backupDir},
-		runner: runner,
-	}
-	if _, err := manager.createBackup("v1.2.2-preview.2"); err != nil {
-		t.Fatal(err)
-	}
-	for _, call := range runner.calls {
-		joined := strings.Join(call, " ")
-		if strings.Contains(joined, "run --rm --no-deps --pull never -T --user root --entrypoint tar backend -C /data -cf - .") {
-			return
-		}
-	}
-	t.Fatalf("backend data backup did not use root: %#v", runner.calls)
 }
 
 func TestCheckWritableDirectory(t *testing.T) {

@@ -1075,7 +1075,7 @@ function SealedSkillPicker({ skills, selected, onSelect, disabled }: { skills: S
             <button
                 ref={triggerRef}
                 type="button"
-                className="canvas-composer-model-picker creation-model-picker min-w-36 max-w-full"
+                className="canvas-composer-model-picker creation-model-picker creation-skill-picker"
                 aria-haspopup="listbox"
                 aria-expanded={open}
                 aria-label={selected ? `技能：${selected.skillName}` : "选择技能"}

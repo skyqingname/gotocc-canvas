@@ -1,8 +1,8 @@
 .creation-thinking-inline {
     display: flex;
     align-items: center;
-    width: 180px;
-    flex: none;
+    flex: 1 1 0;
+    max-width: 180px;
     padding: 0 4px;
 }
 .thinking-level-slider {

@@ -1,7 +1,6 @@
 package hostupdate
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -13,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -140,9 +138,6 @@ func (m *Manager) preflight(composePath, targetVersion string, sources Sources) 
 		if err := checkWritableDirectory(filepath.Dir(m.config.BinaryPath)); err != nil {
 			return fmt.Errorf("检查 Host Updater 安装目录：%w", err)
 		}
-	}
-	if err := checkBackupDiskSpace(m.config.BackupDir); err != nil {
-		return err
 	}
 	if err := m.composeWithImages(composePath, targetVersion, sources.images(m.config.Repository, targetVersion), 2*time.Minute, nil, "config", "--quiet"); err != nil {
 		return fmt.Errorf("目标 Compose 校验失败：%w", err)
@@ -424,190 +419,6 @@ func ensureAgentToken(path string) error {
 		return fmt.Errorf("生成 Agent 服务凭证：%w", err)
 	}
 	return setEnvValue(path, "YINGCE_AGENT_TOKEN", hex.EncodeToString(token))
-}
-
-func (m *Manager) createBackup(version string) (Backup, error) {
-	now := time.Now().UTC()
-	id := "backup-" + now.Format("20060102-150405")
-	path := filepath.Join(m.config.BackupDir, id+".zip")
-	temporary := path + ".partial"
-	file, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return Backup{}, fmt.Errorf("创建备份文件：%w", err)
-	}
-	removeTemporary := true
-	defer func() {
-		_ = file.Close()
-		if removeTemporary {
-			_ = os.Remove(temporary)
-		}
-	}()
-	hasher := sha256.New()
-	archive := zip.NewWriter(io.MultiWriter(file, hasher))
-	metadata, _ := json.MarshalIndent(map[string]any{"id": id, "version": version, "createdAt": now, "format": 1}, "", "  ")
-	if err := writeZipBytes(archive, "metadata.json", metadata); err != nil {
-		return Backup{}, err
-	}
-	databaseEntry, err := archive.CreateHeader(&zip.FileHeader{Name: "database.dump", Method: zip.Store})
-	if err != nil {
-		return Backup{}, err
-	}
-	values, err := readEnvFile(m.envPath())
-	if err != nil {
-		return Backup{}, err
-	}
-	postgresUser := firstNonEmpty(values["POSTGRES_USER"], "open_ai_canvas")
-	postgresDB := firstNonEmpty(values["POSTGRES_DB"], "open_ai_canvas")
-	if err := m.compose(m.composePath(), version, m.config.StepTimeout, databaseEntry, "exec", "-T", "postgres", "pg_dump", "-U", postgresUser, "-d", postgresDB, "-Fc"); err != nil {
-		return Backup{}, fmt.Errorf("备份 PostgreSQL：%w", err)
-	}
-	dataEntry, err := archive.CreateHeader(&zip.FileHeader{Name: "backend-data.tar", Method: zip.Store})
-	if err != nil {
-		return Backup{}, err
-	}
-	// Backend 已停止；复用旧镜像与原数据卷，只执行 tar，不启动业务或依赖服务。
-	if err := m.compose(m.composePath(), version, m.config.StepTimeout, dataEntry, "run", "--rm", "--no-deps", "--pull", "never", "-T", "--user", "root", "--entrypoint", "tar", "backend", "-C", "/data", "-cf", "-", "."); err != nil {
-		return Backup{}, fmt.Errorf("备份数据目录：%w", err)
-	}
-	if err := archive.Close(); err != nil {
-		return Backup{}, fmt.Errorf("完成 ZIP 备份：%w", err)
-	}
-	if err := file.Sync(); err != nil {
-		return Backup{}, fmt.Errorf("同步 ZIP 备份：%w", err)
-	}
-	if err := file.Close(); err != nil {
-		return Backup{}, err
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		return Backup{}, fmt.Errorf("提交 ZIP 备份：%w", err)
-	}
-	removeTemporary = false
-	stat, err := os.Stat(path)
-	if err != nil {
-		return Backup{}, err
-	}
-	checksum := "sha256:" + hex.EncodeToString(hasher.Sum(nil))
-	if err := verifyZipBackup(path, checksum); err != nil {
-		return Backup{}, err
-	}
-	return Backup{ID: id, Path: path, Checksum: checksum, Size: stat.Size(), CreatedAt: now, Version: version}, nil
-}
-
-func writeZipBytes(writer *zip.Writer, name string, data []byte) error {
-	entry, err := writer.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
-	if err != nil {
-		return err
-	}
-	_, err = entry.Write(data)
-	return err
-}
-
-func verifyZipBackup(path, expected string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	hasher := sha256.New()
-	if _, err := io.Copy(hasher, file); err != nil {
-		file.Close()
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	actual := "sha256:" + hex.EncodeToString(hasher.Sum(nil))
-	if actual != expected {
-		return fmt.Errorf("ZIP 备份校验失败：期望 %s，实际 %s", expected, actual)
-	}
-	archive, err := zip.OpenReader(path)
-	if err != nil {
-		return fmt.Errorf("ZIP 备份无法打开：%w", err)
-	}
-	defer archive.Close()
-	required := map[string]bool{"metadata.json": false, "database.dump": false, "backend-data.tar": false}
-	for _, entry := range archive.File {
-		if _, ok := required[entry.Name]; ok && entry.UncompressedSize64 > 0 {
-			required[entry.Name] = true
-		}
-	}
-	for name, present := range required {
-		if !present {
-			return fmt.Errorf("ZIP 备份缺少有效文件 %s", name)
-		}
-	}
-	return nil
-}
-
-func (m *Manager) restoreDatabase(backup Backup) error {
-	if err := verifyZipBackup(backup.Path, backup.Checksum); err != nil {
-		return fmt.Errorf("拒绝恢复未通过校验的备份：%w", err)
-	}
-	archive, err := zip.OpenReader(backup.Path)
-	if err != nil {
-		return err
-	}
-	defer archive.Close()
-	var dump *zip.File
-	for _, entry := range archive.File {
-		if entry.Name == "database.dump" {
-			dump = entry
-			break
-		}
-	}
-	if dump == nil {
-		return errors.New("备份中不存在 database.dump")
-	}
-	reader, err := dump.Open()
-	if err != nil {
-		return err
-	}
-	defer reader.Close()
-	values, err := readEnvFile(m.envPath())
-	if err != nil {
-		return err
-	}
-	postgresUser := firstNonEmpty(values["POSTGRES_USER"], "open_ai_canvas")
-	postgresDB := firstNonEmpty(values["POSTGRES_DB"], "open_ai_canvas")
-	if postgresDB == "postgres" || strings.HasPrefix(postgresDB, "template") {
-		return fmt.Errorf("拒绝覆盖 PostgreSQL 系统数据库 %q", postgresDB)
-	}
-	if err := m.compose(m.composePath(), backup.Version, 5*time.Minute, nil, "exec", "-T", "postgres", "dropdb", "-U", postgresUser, "--if-exists", "--force", postgresDB); err != nil {
-		return fmt.Errorf("删除待恢复数据库：%w", err)
-	}
-	if err := m.compose(m.composePath(), backup.Version, 5*time.Minute, nil, "exec", "-T", "postgres", "createdb", "-U", postgresUser, "-O", postgresUser, postgresDB); err != nil {
-		return fmt.Errorf("重建待恢复数据库：%w", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), m.config.StepTimeout)
-	defer cancel()
-	args := []string{"compose", "--project-name", composeProjectName(m.config.InstallDir), "--env-file", m.envPath(), "-f", m.composePath(), "exec", "-T", "postgres", "pg_restore", "-U", postgresUser, "-d", postgresDB, "--no-owner", "--no-privileges"}
-	var stderr bytes.Buffer
-	command := execCommandWithInput{runner: m.runner, input: reader}
-	if err := command.Run(ctx, "docker", args, []string{"CANVAS_IMAGE_TAG=" + strings.TrimPrefix(backup.Version, "v")}, io.Discard, &stderr); err != nil {
-		if detail := strings.TrimSpace(stderr.String()); detail != "" {
-			return fmt.Errorf("恢复 PostgreSQL：%s：%w", detail, err)
-		}
-		return fmt.Errorf("恢复 PostgreSQL：%w", err)
-	}
-	return nil
-}
-
-type execCommandWithInput struct {
-	runner commandRunner
-	input  io.Reader
-}
-
-func (c execCommandWithInput) Run(ctx context.Context, name string, args, environment []string, stdout, stderr io.Writer) error {
-	runner, ok := c.runner.(execRunner)
-	if !ok {
-		return errors.New("当前命令执行器不支持标准输入")
-	}
-	command := exec.CommandContext(ctx, name, args...)
-	command.Dir = runner.dir
-	command.Env = append(os.Environ(), environment...)
-	command.Stdin = c.input
-	command.Stdout = stdout
-	command.Stderr = stderr
-	return command.Run()
 }
 
 func (m *Manager) verifyHealthy(targetVersion string) error {
