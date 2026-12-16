@@ -45,9 +45,13 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | GC-1 | 发布流水线：只在推 `v*` tag 时构建，不运行上游质量检查；`-custom.NNN` 发为正式版；镜像与更新器发布到本仓库所有者名下。删除 Dependabot 配置，依赖升级跟随上游 | `.github/workflows/publish-images.yml`、删除 `.github/dependabot.yml`；仓库设置里停用 Quality checks | `v1.9.2-custom.001` |
 | GC-2 | Claude 渠道 Agent 同一轮的全部工具结果合并成一条用户消息回传（上游 PR #975 中上游尚未收录的一项） | `backend/internal/app/provider_text_agent.go` | `v1.9.2-custom.001` |
 | GC-3 | 「Antigravity（官方 agy CLI）」渠道：安装官方 agy、登录、读取模型并经 agy 调用（上游 PR #1156） | `backend/internal/antigravity/`、`backend/internal/app/antigravity_channel.go`、`backend/internal/handler/admin_antigravity_routes.go`、`web/src/pages/admin/channels/antigravity-connection.tsx` 等 | `v1.9.2-custom.001` |
+| GC-4 | 自有迁移序列 `gotocc_schema_migrations`（不占上游编号）；用户 API 密钥、开放接口 v1 与画布 CLI huabu，网页镜像内置五个平台的下载 | `backend/internal/database/migrations_gotocc.go`、`backend/internal/app/user_api_keys.go`、`backend/internal/app/open_api.go`、`backend/internal/handler/open_api_v1.go`、`tools/huabu-cli/`、`Dockerfile`、`web/src/pages/settings/api-keys-pane.tsx` 等 | `v1.9.2-custom.002` |
+| GC-5 | 封装技能：正文只在服务器端注入，按次收技能费并记分成流水，后台「技能分成」页与 CSV 导出；创作页技能选择器，输入栏控件排成一行 | `backend/internal/skills/skills_sealed.go`、`backend/internal/app/sealed_skill_task.go`、`backend/internal/app/skill_usage_admin.go`、`backend/internal/app/task_output.go`、`web/src/pages/create/creation-workspace.tsx`、`web/src/pages/admin/skills/skill-usage-page.tsx`、`web/src/styles/shared/model-picker.css`、`web/src/components/thinking-level-slider.css` 等 | `v1.9.2-custom.002` |
+| GC-6 | 在线更新不保留数据库备份：Host Updater 去掉停服备份、备份磁盘预检和备份目录，回退只恢复旧配置与镜像；系统更新页去掉备份卡片。并入上游时，上游的数据库备份功能保持关闭 | `backend/internal/hostupdate/`、`backend/cmd/host-updater/main.go`、`scripts/install-host-updater.sh`、`web/src/pages/admin/settings/system-update-page.tsx`、`docs/content/docs/backend/system-update.mdx` | `v1.9.2-custom.002` |
 
 ## 发行对应
 
 | 自有发行 | 上游 Release | 上游提交 | 状态 |
 | --- | --- | --- | --- |
 | `v1.9.2-custom.001` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-15 发布 |
+| `v1.9.2-custom.002` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-16 发布 |
