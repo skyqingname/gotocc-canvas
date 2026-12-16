@@ -84,7 +84,7 @@ func (s *Service) TeamWorkspaceTask(actorID, teamID string, req CreateTaskReques
 	}
 	req.Input = textInput
 	req.ProjectID = ""
-	prepared := &creationTaskPreparation{sealedSkillAllowed: true}
+	prepared := &creationTaskPreparation{sealedSkillMembershipID: member.ID}
 	req.creationPrepare = prepared
 	task, err := s.CreateTask(actorID, req)
 	if err != nil {

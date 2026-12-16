@@ -81,9 +81,9 @@ export type Skill = {
     libraryCategoryId?: string;
     /** 已安装或自建技能的 Agent 使用方式：auto 可被 Agent 自动发现，manual 只在点名或固定时使用。 */
     agentMode?: SkillAgentMode;
-    /** 封装技能：非管理员看不到正文和文件，只能在创作页文本模式按次付费使用。 */
+    /** 封装技能只在文本任务使用，同一会话同一技能只收一次技能费。 */
     sealed: boolean;
-    /** 每次调用的技能费（微积分）。 */
+    /** 每个会话首次成功使用的技能费（微积分）。 */
     feeMicrocredits: number;
     /** 分成方与分成比例（万分比）只返回给管理员。 */
     sharePartner?: string;
@@ -284,6 +284,10 @@ export function getSkill(id: string) {
 /** 创作页文本模式的封装技能目录；团队空间的文本创作同样可用，不走个人技能库权限。 */
 export function listSealedSkills(signal?: AbortSignal) {
     return http.get<SealedSkill[]>("/skills/sealed", { signal });
+}
+
+export function getSealedSkillSessionFee(skillId: string, conversationId: string, teamId?: string, signal?: AbortSignal) {
+    return http.get<{ feeMicrocredits: number; status: "" | "reserved" | "settled" | "running" | "uncertain" }>(`/skills/${encodeURIComponent(skillId)}/session-fee`, { params: { conversationId, teamId }, signal });
 }
 
 /** 登录用户可读取场景预设目录。 */

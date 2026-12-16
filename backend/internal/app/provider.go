@@ -145,16 +145,10 @@ type imageResponse struct {
 	Msg   string                   `json:"msg"`
 }
 
-func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string, taskProjectID string, taskType string, fallbackPrompt string, rawInput string) (map[string]interface{}, error) {
-	var input canvasGenerationInput
-	if err := json.Unmarshal([]byte(rawInput), &input); err != nil {
-		return nil, fmt.Errorf("任务输入解析失败：%w", err)
-	}
+// 封装技能在报价与执行时都按展开模板、工具后的实际提示词选择参考资料。
+func (s *Service) resolveGenerationPrompt(userID, fallbackPrompt string, input *canvasGenerationInput) error {
 	if strings.TrimSpace(input.Prompt) == "" {
 		input.Prompt = fallbackPrompt
-	}
-	if input.Mode == "" && strings.HasPrefix(taskType, "video_") {
-		input.Mode = "video"
 	}
 	promptTemplateOperation := metadataString(input.Metadata, "promptTemplateOperation")
 	// 视频节点的最终 Prompt 只取输入框内容，不能被分镜模板替换；图片和文本仍沿用模板能力。
@@ -162,7 +156,7 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 		values := metadataStringValues(input.Metadata["promptTemplateVariables"])
 		compiled, compileErr := s.compilePrompt(userID, promptTemplateOperation, values)
 		if compileErr != nil {
-			return nil, fmt.Errorf("编译用户提示词失败：%w", compileErr)
+			return fmt.Errorf("编译用户提示词失败：%w", compileErr)
 		}
 		input.Prompt = compiled.Content
 		if input.Mode == "image" && promptTemplateOperation == promptOperationStoryboardFirstFrame {
@@ -170,14 +164,26 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 		}
 	}
 	if strings.TrimSpace(input.Prompt) == "" {
-		return nil, errors.New("prompt is required")
+		return errors.New("prompt is required")
 	}
 	// 将 @[tool:type:ID:label:icon] 令牌替换为对应工具的提示词文本
-	resolved, err := s.ResolveToolMentionTokens(userID, input.Mode, input.Prompt)
-	if err != nil {
+	var err error
+	input.Prompt, err = s.ResolveToolMentionTokens(userID, input.Mode, input.Prompt)
+	return err
+}
+
+func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string, taskProjectID string, taskType string, fallbackPrompt string, rawInput string) (map[string]interface{}, error) {
+	var input canvasGenerationInput
+	if err := json.Unmarshal([]byte(rawInput), &input); err != nil {
+		return nil, fmt.Errorf("任务输入解析失败：%w", err)
+	}
+	if input.Mode == "" && strings.HasPrefix(taskType, "video_") {
+		input.Mode = "video"
+	}
+	if err := s.resolveGenerationPrompt(userID, fallbackPrompt, &input); err != nil {
 		return nil, err
 	}
-	input.Prompt = resolved
+	promptTemplateOperation := metadataString(input.Metadata, "promptTemplateOperation")
 	task, _ := ctx.Value(mediaExecutionTaskKey{}).(model.Task)
 	config, err := s.resolveProviderConfig(input.Config, &task)
 	if err != nil {
@@ -189,12 +195,6 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 	}
 	ctx = withProtocolRegistry(ctx, config.registry)
 	ctx = s.withGenerationSnapshot(ctx, userID, input)
-	if input.SealedSkillID != "" {
-		// 生成快照取在注入之前，封装技能正文只存在于本次上游请求里。
-		if err := s.applySealedSkill(&input, task); err != nil {
-			return nil, err
-		}
-	}
 	if input.Mode == "text" && input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
 		// The same capability contract drives provider output limits, billing
 		// estimates and Agent context budgeting. Never silently fall back to a
@@ -309,7 +309,23 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 		}
 		var result map[string]interface{}
 		var taskErr error
-		if draft, ok := ecommercePlanningBatchable(input); ok {
+		if input.SealedSkillID != "" {
+			// 在鉴权、协议及素材校验后才允许导航。只有最终回复使用任务的流式回调和账单。
+			nav, err := s.openSealedNavigation(input, task)
+			if err != nil {
+				return nil, sealedNavigationError{err}
+			}
+			ctx = context.WithValue(ctx, sealedRequestKey{}, true)
+			instructions, err := nav.navigate(ctx, input, runTextTask)
+			if err != nil {
+				return nil, sealedNavigationError{err}
+			}
+			if strings.TrimSpace(input.Config.SystemPrompt) != "" {
+				instructions += "\n\n" + input.Config.SystemPrompt
+			}
+			input.Config.SystemPrompt = instructions
+			result, taskErr = runTextTask(ctx, input)
+		} else if draft, ok := ecommercePlanningBatchable(input); ok {
 			result, taskErr = runEcommercePlanningBatches(ctx, input, draft)
 		} else {
 			result, taskErr = runTextTask(ctx, input)

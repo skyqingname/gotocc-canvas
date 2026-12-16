@@ -21,9 +21,11 @@ const usageText = `huabu：画布命令行工具，用画布 API 密钥调用封
   huabu models
       列出可用的文本模型。
   huabu skills
-      列出可用的封装技能和每次技能费。
+      列出可用的封装技能和每个会话首次成功使用的技能费。
   huabu run --skill <技能ID> --model <模型ID或代码> [--out 文件] [输入文本 | -]
       生成一条。输入取自参数；不写或写 - 时读标准输入。结果打印到标准输出，或写入 --out 文件。
+  huabu run --continue <上一条任务ID> [--model <模型ID或代码>] [--out 文件] [回答 | -]
+      沿用上次的技能和对话进度，只收本轮模型费。任务 ID 打印在标准错误中，可从已成功的任务继续。
   huabu batch --skill <技能ID> --model <模型ID或代码> --in <输入目录> --out <输出目录> [--concurrency N]
       批量生成。输入目录里每个 .txt/.md 文件是一条输入，结果写到输出目录同名 .md；
       已有结果的跳过，可断点续跑。有失败时退出码非 0。
@@ -126,7 +128,7 @@ func runSkills(args []string) error {
 	if err := c.call(http.MethodGet, "/skills", nil, &skills); err != nil {
 		return err
 	}
-	rows := [][]string{{"ID", "名称", "技能费（积分/次）", "作者", "简介"}}
+	rows := [][]string{{"ID", "名称", "技能费（积分/会话）", "作者", "简介"}}
 	for _, item := range skills {
 		rows = append(rows, []string{item.SkillID, item.SkillName, formatCredits(item.FeeMicrocredits), item.AuthorName, strings.Join(strings.Fields(item.Description), " ")})
 	}
@@ -138,10 +140,11 @@ func runRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	skill := fs.String("skill", "", "技能 ID（huabu skills 查看）")
 	model := fs.String("model", "", "模型 ID 或代码（huabu models 查看）")
+	previous := fs.String("continue", "", "沿用上一条封装技能任务的对话")
 	out := fs.String("out", "", "结果写入的文件；不填则打印到标准输出")
 	fs.Parse(args)
-	if *skill == "" || *model == "" {
-		return errors.New("run 需要 --skill 和 --model")
+	if strings.TrimSpace(*previous) == "" && (*skill == "" || *model == "") {
+		return errors.New("run 需要 --skill 和 --model，或使用 --continue 续聊")
 	}
 	input := strings.Join(fs.Args(), " ")
 	if input == "" || input == "-" {
@@ -155,7 +158,8 @@ func runRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	text, charged, err := c.generate(*skill, *model, normalizeInput(input), func(message string) { fmt.Fprintln(os.Stderr, message) })
+	request := textRequest{Model: *model, Skill: *skill, Input: normalizeInput(input), PreviousTaskID: strings.TrimSpace(*previous)}
+	text, charged, err := c.generate(request, func(message string) { fmt.Fprintln(os.Stderr, message) }, func(id string) { fmt.Fprintln(os.Stderr, "任务 ID", id) })
 	if err != nil {
 		return err
 	}

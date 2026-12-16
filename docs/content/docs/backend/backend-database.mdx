@@ -5,6 +5,14 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 封装技能会话收费（GoToCC 迁移 3）
+
+`billing_orders.skill_session_key` 保存付款用户、团队成员身份、对话来源、会话 ID 和技能 ID 的组合摘要。它不含对话内容、模型或技能版本。每个会话可对应多笔模型订单，部分唯一索引 `idx_billing_skill_session_fee` 限制每个键最多保留一笔未退款的技能费订单。独立任务没有会话键时仍按任务去重。
+
+同一付款账户内的预留、结算和退款通过账户行锁串行处理。并发请求共享技能费，首笔成功的模型订单关联技能费和 `skill_usage_records` 分成流水。尚有排队、运行或待核对订单时保留这笔预留，全部失败后释放。
+
+上线前备份数据库并执行 `migrate-schema up` 与 `migrate-schema verify`。迁移根据已结算的技能流水和可用任务元数据补记旧会话的一笔付款凭证。旧 CLI 任务没有会话标识时使用原任务 ID。历史扣款和分成保持不变，缺失对应任务或没有可识别会话的网页记录无法回填。
+
 ## 发现广场与模板复刻（Schema 121）
 
 版本 121 `discover_canvases` 新增发现广场快照、点赞和一键同款任务三张表。迁移使用 `AutoMigrate`，同时登记 SQLite → PostgreSQL 迁移清单。升级前备份数据库和后端数据目录，再运行新版 `migrate-schema up` 与 `migrate-schema verify`。回退时恢复匹配版本的数据库和媒体备份，不能直接删除迁移记录。

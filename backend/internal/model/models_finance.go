@@ -1,6 +1,23 @@
 package model
 
-import "time"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+	"time"
+)
+
+// SealedSkillSessionKey 只按付款人、工作空间、对话来源、会话和技能划分。改模型或技能升级不重新收费。
+func SealedSkillSessionKey(userID, membershipID, source, conversationID, skillID string) string {
+	conversationID = strings.TrimSpace(conversationID)
+	if userID == "" || skillID == "" || conversationID == "" || (source != "cli" && source != "create-page") {
+		return ""
+	}
+	raw, _ := json.Marshal([5]string{userID, membershipID, source, conversationID, skillID})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
 
 type CreditAccount struct {
 	ID                         string    `json:"id" gorm:"primaryKey;size:80"`
@@ -60,10 +77,12 @@ type BillingOrder struct {
 	UserAccount     string `json:"userAccount,omitempty" gorm:"-"`
 	// SealedSkillFeeOrder 是和本订单在同一事务里冻结的技能费订单，只在下单时传递，不入库。
 	SealedSkillFeeOrder *BillingOrder `json:"-" gorm:"-"`
-	IdempotencyKey      string        `json:"idempotencyKey" gorm:"size:160;uniqueIndex:idx_billing_user_idempotency,priority:2"`
-	TaskID              string        `json:"taskId,omitempty" gorm:"index;size:36"`
-	ChannelID           string        `json:"channelId" gorm:"index;size:36"`
-	ChannelModelID      string        `json:"channelModelId" gorm:"index;size:36"`
+	// 同会话模型订单共用一笔技能费。只有技能费订单的 task_id 为空，退款后可重新预留。
+	SkillSessionKey string `json:"-" gorm:"size:64;index:idx_billing_skill_session,where:skill_session_key <> '';uniqueIndex:idx_billing_skill_session_fee,where:skill_session_key <> '' AND task_id = '' AND status <> 'refunded'"`
+	IdempotencyKey  string `json:"idempotencyKey" gorm:"size:160;uniqueIndex:idx_billing_user_idempotency,priority:2"`
+	TaskID          string `json:"taskId,omitempty" gorm:"index;size:36"`
+	ChannelID       string `json:"channelId" gorm:"index;size:36"`
+	ChannelModelID  string `json:"channelModelId" gorm:"index;size:36"`
 	// PriceTierID/Version 记录任务实际命中的规格档；金额字段仍是不可变结算快照。
 	PriceTierID           string `json:"priceTierId,omitempty" gorm:"index;size:36"`
 	PriceTierVersion      int64  `json:"priceTierVersion"`

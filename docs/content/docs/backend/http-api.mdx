@@ -5,6 +5,30 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 封装技能文本生成与续聊
+
+开放接口使用画布 API 密钥，通过 `Authorization: Bearer <密钥>` 鉴权。用 `GET /api/open/v1/models` 和 `GET /api/open/v1/skills` 获取当前账号可用的模型与技能。向 `POST /api/open/v1/text` 提交以下 JSON，返回的 `data.taskId` 用于查询结果及后续对话。
+
+```json
+{"model":"模型ID或代码","skill":"技能ID","input":"请带我确定分镜方案"}
+```
+
+首次提交也可以传 `history` 数组，每项包含 `role` 和 `content`。只采用用户和助手的非空文本。用 `GET /api/open/v1/tasks/:id` 轮询，成功时读取 `data.text`，`data.chargedMicrocredits` 是该任务实收微积分。每轮结算正式模型费，同一会话同一技能仅首次成功使用时另收技能费，内部导航由平台付费。
+
+续聊时向同一接口提交上一条成功任务的 ID 和本轮回答。
+
+```json
+{"previousTaskId":"上一条任务ID","input":"选第二个"}
+```
+
+仅能继续本人通过开放接口创建、已成功且有正文的封装技能文本任务。不能同时传 `history` 或切换技能。默认沿用上一轮模型，也可用 `model` 指定其他可用模型。每轮创建新任务，重新检查权限和余额，使用技能当前版本。服务端从任务私有存储恢复之前的问答，公开任务详情不返回这段历史。任务不保存内部导航决定或展开的技能正文。
+
+通过 `previousTaskId` 从同一会话的任一成功任务继续都沿用原会话，包括从较早的回复分支。未传 `previousTaskId` 时创建新会话，只复制 `history` 不继承原会话的缴费状态。
+
+创作页提交文本任务时沿用 `metadata.source = "create-page"` 和 `metadata.conversationId`。登录后可通过 `GET /api/skills/:id/session-fee?conversationId=...` 查询本轮新增技能费，团队空间同时传 `teamId`。返回的 `feeMicrocredits` 是新增预留额，首次使用时 `status` 为空字符串，已预留或已结算时分别为 `reserved` 或 `settled`，新增预留为零。提交时后端会在付款账户锁内复核。
+
+CLI 运行 `huabu run --skill <技能ID> --model <模型ID> "请带我确定分镜方案"` 后，使用 `huabu run --continue <上一条任务ID> "选第二个"` 继续。任务 ID 和实收积分写到标准错误，标准输出只含回复正文。每次沿用最新任务 ID 继续，也可以从较早的任务另选分支。
+
 ## 发现广场与首页展示模式
 
 `GET /api/public/home-hall` 可匿名读取首页展示模式，返回 `homeHallMode`（`inspirations`、`discover` 或 `both`）和 `inspirationSourcesVisible`。响应带 `Cache-Control: no-store`。旧配置没有该字段时按 `inspirations` 处理。

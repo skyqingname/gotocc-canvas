@@ -1,7 +1,27 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import { apiClient } from "@/services/api/request";
-import { addSkill, listAddedSkills } from "@/services/api/skills";
+import { addSkill, getSealedSkillSessionFee, listAddedSkills } from "@/services/api/skills";
+import { workspaceApiPath } from "@/lib/workspace-routes";
+
+test("sealed skill fee quote follows the conversation and paying workspace", async () => {
+    const original = apiClient.request;
+    const requests: unknown[] = [];
+    apiClient.request = (async (config) => {
+        requests.push([config.url, config.params]);
+        return { data: { code: 0, data: { status: "settled", feeMicrocredits: 0 }, msg: "ok" }, status: 200, headers: {} };
+    }) as typeof apiClient.request;
+    try {
+        await expect(getSealedSkillSessionFee("a", "conv", "team")).resolves.toEqual({ status: "settled", feeMicrocredits: 0 });
+        expect(requests).toEqual([["/skills/a/session-fee", { conversationId: "conv", teamId: "team" }]]);
+        expect(workspaceApiPath("/skills/sealed", "team")).toBe("/skills/sealed");
+        expect(workspaceApiPath("/skills/a/session-fee", "team")).toBe("/skills/a/session-fee");
+        expect(() => workspaceApiPath("/skills/a/files", "team")).toThrow();
+        expect(() => workspaceApiPath("/skills/a/session-fee", "team", "post")).toThrow();
+    } finally {
+        apiClient.request = original;
+    }
+});
 
 test("added Skills retries a transient backend proxy failure", async () => {
     const original = apiClient.request;

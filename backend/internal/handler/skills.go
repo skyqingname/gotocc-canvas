@@ -222,6 +222,21 @@ func RegisterSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, skills)
 	})
 
+	r.GET("/skills/:id/session-fee", func(c *gin.Context) {
+		user, err := currentUser(c, svc)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		quote, err := svc.SealedSkillFeeQuote(user.ID, c.Query("teamId"), c.Query("conversationId"), c.Param("id"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		ok(c, quote)
+	})
+
 	r.GET("/skills/:id", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {

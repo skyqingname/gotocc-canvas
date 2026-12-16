@@ -249,11 +249,11 @@ export function SkillEditorDrawer({
                     ) : null}
                 </div>
 
-                <Form.Item name="sealed" label="封装" valuePropName="checked" extra="封装后其他用户看不到正文和文件，只能在创作页文本模式选用并按次付费；技能需保持公开，不进 Agent、短剧和电商。">
+                <Form.Item name="sealed" label="封装" valuePropName="checked" extra="封装后其他用户看不到正文和文件。同一会话首次成功使用时收一次技能费，后续回复只收模型费。技能需保持公开，不进 Agent、短剧和电商。">
                     <Switch checkedChildren="封装" unCheckedChildren="不封装" />
                 </Form.Item>
                 <div className="grid gap-x-4 sm:grid-cols-3">
-                    <Form.Item name="feeCredits" label="每次技能费（积分）" rules={[{ required: true, message: "请填写技能费" }]}>
+                    <Form.Item name="feeCredits" label="每个会话的技能费（积分）" rules={[{ required: true, message: "请填写技能费" }]}>
                         <InputNumber className="w-full" min={0} step={0.1} precision={6} />
                     </Form.Item>
                     <Form.Item name="sharePartner" label="分成方" rules={[{ max: 120, message: "最多 120 个字符" }]}>

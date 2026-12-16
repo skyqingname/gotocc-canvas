@@ -23,7 +23,7 @@ const summaryColumns: ColumnsType<SkillUsageSummaryItem> = [
     { key: "skill", title: "技能", render: (_, item) => <AdminRecordCell primary={item.skillName} secondary={item.skillId} /> },
     { key: "partner", title: "分成方", width: 180, render: (_, item) => item.sharePartner || "—" },
     { key: "rate", title: "分成比例", width: 100, align: "right", render: (_, item) => <span className="tabular-nums">{formatShareRate(item.shareBasisPoints)}</span> },
-    { key: "calls", title: "调用次数", width: 100, align: "right", render: (_, item) => <span className="tabular-nums">{item.calls.toLocaleString("zh-CN")}</span> },
+    { key: "calls", title: "结算笔数", width: 100, align: "right", render: (_, item) => <span className="tabular-nums">{item.calls.toLocaleString("zh-CN")}</span> },
     { key: "fee", title: "技能费合计（积分）", width: 160, align: "right", render: (_, item) => <span className="tabular-nums">{formatCredits(item.feeMicrocredits)}</span> },
     { key: "share", title: "分成合计（积分）", width: 160, align: "right", render: (_, item) => <span className="tabular-nums">{formatCredits(item.shareMicrocredits)}</span> },
 ];
@@ -69,7 +69,7 @@ export default function AdminSkillUsagePage() {
     return (
         <AdminPageFrame
             title="技能分成"
-            description="封装技能按月对账：技能费结算成功才计入，失败、取消和退款的调用不计"
+            description="按月汇总已结算的技能费。同一会话同一技能只结算一次，续聊和内部导航不重复计入。"
             scroll
             actions={
                 <>
@@ -98,7 +98,7 @@ export default function AdminSkillUsagePage() {
                 <section className="admin-record-section" aria-label="月度汇总">
                     <h2>{`${monthKey} 汇总`}</h2>
                     <AdminDataTable<SkillUsageSummaryItem>
-                        empty={summary.error ? <AdminTableEmpty title="汇总读取失败" description={summary.error.message} /> : <AdminTableEmpty title="本月没有技能调用" />}
+                        empty={summary.error ? <AdminTableEmpty title="汇总读取失败" description={summary.error.message} /> : <AdminTableEmpty title="本月没有技能费结算" />}
                         skeletonColumns={summaryColumns.length}
                         skeletonRows={3}
                         table={{
@@ -130,8 +130,8 @@ export default function AdminSkillUsagePage() {
                         }}
                     />
                 </section>
-                <section className="admin-record-section" aria-label="调用明细">
-                    <h2>调用明细</h2>
+                <section className="admin-record-section" aria-label="结算明细">
+                    <h2>结算明细</h2>
                     <AdminDataTable<SkillUsageRecord>
                         toolbar={
                             <Select
@@ -145,7 +145,7 @@ export default function AdminSkillUsagePage() {
                                 }}
                             />
                         }
-                        empty={records.error ? <AdminTableEmpty title="明细读取失败" description={records.error.message} /> : <AdminTableEmpty filtered={Boolean(skillId)} title="没有调用记录" />}
+                        empty={records.error ? <AdminTableEmpty title="明细读取失败" description={records.error.message} /> : <AdminTableEmpty filtered={Boolean(skillId)} title="没有结算记录" />}
                         footer={
                             <PaginationBar
                                 alwaysShow

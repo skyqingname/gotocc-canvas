@@ -66,11 +66,8 @@ func reserveBillingOrder(tx *gorm.DB, order *model.BillingOrder) error {
 	}).Error; err != nil {
 		return err
 	}
-	if order.SealedSkillFeeOrder == nil {
-		return nil
-	}
-	// 技能费和模型费一起冻结：任一笔余额不足，整个下单事务回滚，不建任务。
-	return reserveBillingOrder(tx, order.SealedSkillFeeOrder)
+	// 首次技能费和模型费一起冻结，任一笔余额不足则整个事务回滚。
+	return reserveSealedSkillFeeOrder(tx, order)
 }
 
 // referenceVideoLedgerNote 在账单流水里写明参考视频秒数和计费状态；没有参考视频时为空。
@@ -894,7 +891,7 @@ func refundBillingOrder(tx *gorm.DB, order model.BillingOrder, errorText string)
 	}).Error; err != nil {
 		return err
 	}
-	// 失败、取消、超时、重试前释放都走这里：技能费随模型费一起退回。
+	// 失败、取消、超时和重试前释放都在这里检查共用的技能费是否可以退回。
 	if err := refundSealedSkillFeeOrder(tx, order, errorText); err != nil {
 		return err
 	}

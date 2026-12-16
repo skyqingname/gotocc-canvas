@@ -146,6 +146,10 @@ func resumedProviderRequestID(ctx context.Context) string {
 
 func withProviderRequestKind(ctx context.Context, requestKind string) context.Context {
 	metadata, _ := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
+	// 声明式插件会再标记 create，不能把平台承担的导航请求改回用户生成请求。
+	if metadata.RequestKind == sealedNavigationKind {
+		return ctx
+	}
 	metadata.RequestKind = requestKind
 	return context.WithValue(ctx, providerAnalyticsKey{}, metadata)
 }

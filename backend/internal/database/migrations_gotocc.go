@@ -1,6 +1,7 @@
 package database
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -20,6 +21,64 @@ func (gotoccSchemaMigration) TableName() string { return "gotocc_schema_migratio
 var gotoccSchemaMigrations = []migration{
 	{version: 1, name: "sealed_skills", checksum: "sha256:gotocc-sealed-skills-v1-20261215", apply: migrateSealedSkills},
 	{version: 2, name: "user_api_keys", checksum: "sha256:gotocc-user-api-keys-v2-20261215", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.UserAPIKey{}) }},
+	{version: 3, name: "sealed_skill_sessions", checksum: "sha256:gotocc-sealed-skill-sessions-v3-20261216", apply: migrateSealedSkillSessions},
+}
+
+func migrateSealedSkillSessions(tx *gorm.DB) error {
+	orders := &model.BillingOrder{}
+	m := tx.Migrator()
+	if !m.HasColumn(orders, "SkillSessionKey") {
+		if err := m.AddColumn(orders, "SkillSessionKey"); err != nil {
+			return err
+		}
+	}
+	for _, index := range []string{"idx_billing_skill_session", "idx_billing_skill_session_fee"} {
+		if !m.HasIndex(orders, index) {
+			if err := m.CreateIndex(orders, index); err != nil {
+				return err
+			}
+		}
+	}
+	// 旧版按任务收费。同一会话保留一笔已付凭证，不改历史金额与分成。
+	var after string
+	for {
+		var rows []struct{ ID, UserID, MembershipID, TaskID, SkillID, InputJSON string }
+		if err := tx.Table("skill_usage_records AS u").
+			Select("b.id, b.user_id, b.membership_id, u.task_id, u.skill_id, t.input_json").
+			Joins("JOIN billing_orders AS b ON b.id = u.billing_order_id AND b.user_id = u.user_id").
+			Joins("JOIN tasks AS t ON t.id = u.task_id").
+			Where("b.id > ? AND b.status = ? AND b.task_id = ''", after, model.BillingStatusSettled).
+			Order("b.id").Limit(100).Scan(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		for _, row := range rows {
+			after = row.ID
+			var input struct {
+				Metadata struct {
+					Source         string `json:"source"`
+					ConversationID string `json:"conversationId"`
+				} `json:"metadata"`
+			}
+			if json.Unmarshal([]byte(row.InputJSON), &input) != nil {
+				continue
+			}
+			meta := input.Metadata
+			if meta.Source == "cli" && meta.ConversationID == "" {
+				meta.ConversationID = row.TaskID
+			}
+			key := model.SealedSkillSessionKey(row.UserID, row.MembershipID, meta.Source, meta.ConversationID, row.SkillID)
+			if key == "" {
+				continue
+			}
+			if err := tx.Model(orders).Where("id = ? AND NOT EXISTS (SELECT 1 FROM billing_orders WHERE skill_session_key = ? AND task_id = '' AND status <> 'refunded')", row.ID, key).
+				UpdateColumn("skill_session_key", key).Error; err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // migrateSealedSkills 为技能增加封装标记、技能费、分成方和分成比例，并建立技能费流水表。

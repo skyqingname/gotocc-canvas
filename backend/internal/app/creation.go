@@ -58,11 +58,11 @@ type CreationDetail struct {
 	Submissions []CreationSubmissionOutput `json:"submissions"`
 }
 
-// creationTaskPreparation 让调用方先拿到报价订单再自行落库。sealedSkillAllowed 只有团队空间文本提交打开，
+// creationTaskPreparation 让调用方先拿到报价订单再自行落库。只有团队空间文本提交填写付款成员 ID，
 // 其余预备入口（智能创作、Agent、短剧）不接受封装技能。
 type creationTaskPreparation struct {
-	Order              *model.BillingOrder
-	sealedSkillAllowed bool
+	Order                   *model.BillingOrder
+	sealedSkillMembershipID string
 }
 
 func creationConflict(message string) error {

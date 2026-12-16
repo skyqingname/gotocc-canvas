@@ -130,7 +130,7 @@ func runBatchJob(c *client, skill, model string, job batchJob, notice func(strin
 	if err != nil {
 		return 0, err
 	}
-	text, charged, err := c.generate(skill, model, normalizeInput(string(data)), notice)
+	text, charged, err := c.generate(textRequest{Skill: skill, Model: model, Input: normalizeInput(string(data))}, notice, nil)
 	if err != nil {
 		return charged, err
 	}

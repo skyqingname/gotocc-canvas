@@ -56,7 +56,8 @@ import { imageQualityLabel } from "@/lib/image-quality";
 import { modelQuoteDescription, modelQuoteRequest } from "@/lib/model-pricing";
 import { quoteModel, type LogicalModelQuote } from "@/services/api/logical-models";
 import { modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
-import type { SealedSkill } from "@/services/api/skills";
+import { useQuery } from "@tanstack/react-query";
+import { getSealedSkillSessionFee, type SealedSkill } from "@/services/api/skills";
 import { useUserStore } from "@/stores/use-user-store";
 import { useGenerationBatchLimit, batchQuoteTotal } from "@/lib/generation-batch-limit";
 import type { PromptOptimizerProvider } from "@/lib/plugins/plugin-types";
@@ -176,6 +177,7 @@ export function CreationWorkspaceToolbar({
 }
 
 type ComposerProps = {
+    conversationId: string;
     variant: "empty" | "thread";
     mode: CreationMode;
     prompt: string;
@@ -301,11 +303,21 @@ export function CreationComposer(props: ComposerProps) {
         return () => controller.abort();
     }, [creditsEnabled, quoteRequest, userId]);
     const sealedSkills = useSealedSkillSelection();
-    // /models/:id/quote 只含模型费，封装技能费在这里加一次；团队空间提交前的 /tasks/quote 已由后端含技能费，task-center 原样确认，不再叠加。
+    // 模型报价不包含技能费。按当前会话向服务端查已付或已预留状态，切换会话和任务结束时重新查询。
     const sealedSkill = props.mode === "text" ? sealedSkills.selected : undefined;
+    const skillId = sealedSkill?.skillId;
+    const sessionFee = useQuery({
+        queryKey: ["skills", userId, "session-fee", workspaceTeamId, props.conversationId, skillId, props.generationActive, props.busy],
+        queryFn: ({ signal }) => getSealedSkillSessionFee(skillId!, props.conversationId, workspaceTeamId, signal),
+        enabled: Boolean(userId && creditsEnabled && skillId && props.conversationId && !props.busy),
+        staleTime: 0,
+        retry: 1,
+        refetchInterval: (query) => (query.state.data?.status === "reserved" && !props.generationActive ? 5000 : false),
+    });
     const modelCredits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, props.mode === "image" ? imageTaskCount : 1) : credits;
-    const generationCredits = sealedSkill && modelCredits !== null ? modelCredits + sealedSkill.feeMicrocredits / 1_000_000 : modelCredits;
-    const skillFeeHint = sealedSkill ? `含技能费 ${formatCredits(sealedSkill.feeMicrocredits)} 积分` : "";
+    const fee = sealedSkill ? sessionFee.data : undefined;
+    const generationCredits = sealedSkill && modelCredits !== null ? (fee ? modelCredits + fee.feeMicrocredits / 1_000_000 : null) : modelCredits;
+    const skillFeeHint = !fee ? "" : fee.status === "settled" ? "本会话已使用该技能，本轮仅收模型费" : fee.status ? "本会话已预留技能费，本轮不重复收取" : `含本会话首次技能费 ${formatCredits(fee.feeMicrocredits)} 积分`;
     const showCost = creditsEnabled && generationCredits !== null && generationCredits !== undefined;
     const formattedCredits = generationCredits?.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
     const costDescription = [skillFeeHint, routeQuote ? `${sealedSkill ? "模型部分：" : ""}${modelQuoteDescription(routeQuote)}` : ""].filter(Boolean).join("；");
@@ -1061,14 +1073,9 @@ function SealedSkillPicker({ skills, selected, onSelect, disabled }: { skills: S
             arrow={false}
             classNames={{ root: "canvas-model-picker-popover creation-model-picker-popover", container: "canvas-composer-popover-surface creation-model-picker-surface", content: "canvas-composer-popover-content" }}
             content={
-                <div
-                    className="canvas-model-picker-menu creation-model-picker-menu is-brand-list"
-                    style={{ "--canvas-model-picker-available-height": `${availableHeight}px` } as CSSProperties}
-                    role="listbox"
-                    aria-label="选择技能"
-                >
+                <div className="canvas-model-picker-menu creation-model-picker-menu is-brand-list" style={{ "--canvas-model-picker-available-height": `${availableHeight}px` } as CSSProperties} role="listbox" aria-label="选择技能">
                     {option("", !selected, "不使用技能", "", "")}
-                    {skills.map((skill) => option(skill.skillId, skill.skillId === selected?.skillId, skill.skillName, `每次 ${formatCredits(skill.feeMicrocredits)} 积分`, skill.description))}
+                    {skills.map((skill) => option(skill.skillId, skill.skillId === selected?.skillId, skill.skillName, `每个会话一次 · ${formatCredits(skill.feeMicrocredits)} 积分`, skill.description))}
                 </div>
             }
         >

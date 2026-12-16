@@ -35,9 +35,9 @@ export const fallbackSkillCategories: SkillCategory[] = [
     },
 ];
 
-/** 封装技能在技能广场和详情里的统一说明：内容不公开，按次收技能费。 */
+/** 封装技能在技能广场和详情里的统一说明。 */
 export function sealedSkillLabel(feeMicrocredits: number) {
-    return `封装技能 · 每次 ${formatCredits(feeMicrocredits)} 积分`;
+    return `封装技能 · 每个会话一次 · ${formatCredits(feeMicrocredits)} 积分`;
 }
 
 export function skillCategoryLabel(value: string, categories: SkillCategory[] = fallbackSkillCategories) {
