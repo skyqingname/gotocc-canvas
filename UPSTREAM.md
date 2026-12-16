@@ -49,6 +49,7 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | GC-5 | 封装技能：正文只在服务器端注入，按次收技能费并记分成流水，后台「技能分成」页与 CSV 导出；创作页技能选择器，输入栏控件排成一行 | `backend/internal/skills/skills_sealed.go`、`backend/internal/app/sealed_skill_task.go`、`backend/internal/app/skill_usage_admin.go`、`backend/internal/app/task_output.go`、`web/src/pages/create/creation-workspace.tsx`、`web/src/pages/admin/skills/skill-usage-page.tsx`、`web/src/styles/shared/model-picker.css`、`web/src/components/thinking-level-slider.css` 等 | `v1.9.2-custom.002` |
 | GC-6 | 在线更新不保留数据库备份：Host Updater 去掉停服备份、备份磁盘预检和备份目录，回退只恢复旧配置与镜像；系统更新页去掉备份卡片。并入上游时，上游的数据库备份功能保持关闭 | `backend/internal/hostupdate/`、`backend/cmd/host-updater/main.go`、`scripts/install-host-updater.sh`、`web/src/pages/admin/settings/system-update-page.tsx`、`docs/content/docs/backend/system-update.mdx` | `v1.9.2-custom.002` |
 | GC-7 | 封装技能根据用户选择逐层读取，平台承担内部导航费。网页和 CLI 按会话对同一技能只收一次技能费，替代 GC-5 的按次收费。自有迁移 v3 增加会话凭证和唯一索引 | `backend/internal/app/sealed_skill_*.go`、`backend/internal/app/open_api.go`、`backend/internal/database/migrations_gotocc.go`、`backend/internal/repository/skill_usage.go`、`web/src/pages/create/`、`tools/huabu-cli/` 等 | `v1.9.2-custom.003` |
+| GC-8 | GO TO CANVAS 首屏、图标、外观默认值、欢迎页及预览图、登录与导出文案。站内更新日志仅列自有发行，插件展示与旧包兼容，保留技能原名和署名 | `web/index.html`、`web/public/`、`web/vite.config.ts`、`web/src/stores/use-appearance-store.ts`、`web/src/pages/welcome/`、`backend/internal/app/appearance*.go`、`backend/internal/app/brand_gotocc.go`、`backend/internal/auth/` 等 | `v1.9.2-custom.004` |
 
 ## 发行对应
 
@@ -57,3 +58,4 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | `v1.9.2-custom.001` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-15 发布 |
 | `v1.9.2-custom.002` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-16 发布 |
 | `v1.9.2-custom.003` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-16 发布 |
+| `v1.9.2-custom.004` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-16 发布 |

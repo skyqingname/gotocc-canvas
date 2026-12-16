@@ -150,7 +150,7 @@ export default function RequestProtocolsPage() {
     return (
         <AdminPageFrame
             title="请求协议管理"
-            description="基于声明式 .yingce-plugin 发行模型在线配置、离线校验、发布归档版本并按插件版本绑定渠道模型。"
+            description="在线配置声明式插件，离线校验后发布并归档，按版本绑定渠道模型。"
             actions={
                 <>
                     <Button icon={<PlugZap size={15} />} onClick={() => navigate("/admin/plugins")}>
@@ -175,7 +175,7 @@ export default function RequestProtocolsPage() {
                         <strong>{customItems.reduce((total, item) => total + item.releases.length, 0)}</strong>
                         <span>归档发行版</span>
                     </div>
-                    <p>先离线校验，再发布标准 .yingce-plugin 发行版，最后按插件版本摘要绑定模型；历史版本保留，在途任务沿用原摘要。</p>
+                    <p>先离线校验，再发布标准插件包，最后按插件版本摘要绑定模型；历史版本保留，在途任务沿用原摘要。</p>
                 </div>
                 {error && <Alert type="error" showIcon title={error} />}
                 <Tabs
@@ -213,7 +213,7 @@ export default function RequestProtocolsPage() {
                 />
             )}
             <AdminModal open={Boolean(history)} title={history ? `插件发行版本 · ${history.manifest.name}` : "插件发行版本"} footer={<Button onClick={() => setHistory(undefined)}>关闭</Button>} onCancel={() => setHistory(undefined)} width={820}>
-                <p className="protocol-hint">同一协议标识支持保留多个已归档的 .yingce-plugin 发行版；模型可显式绑定或回退到任意版本，在途任务继续按原摘要执行。</p>
+                <p className="protocol-hint">同一协议标识支持保留多个已归档的插件版本；模型可显式绑定或回退到任意版本，在途任务继续按原摘要执行。</p>
                 {history?.releases.map((release) => (
                     <div className="protocol-version-row" key={release.sha256 || release.version}>
                         <div>

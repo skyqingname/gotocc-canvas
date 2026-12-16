@@ -12,7 +12,9 @@ const webDir = dirname(fileURLToPath(import.meta.url));
 const appVersion = process.env.CANVAS_BUILD_VERSION?.trim() || readFileSync(resolve(webDir, "../VERSION"), "utf8").trim();
 const buildCommit = process.env.CANVAS_BUILD_COMMIT?.trim() || process.env.VITE_BUILD_COMMIT?.trim() || "unknown";
 const buildTime = process.env.CANVAS_BUILD_TIME?.trim() || process.env.VITE_BUILD_TIME?.trim() || "unknown";
-const appChangelog = readFileSync(resolve(webDir, "../CHANGELOG.md"), "utf8");
+// 站内更新日志只列自有发行，仓库保留完整上游历史。
+const appChangelog = readFileSync(resolve(webDir, "../CHANGELOG.md"), "utf8").split(/^## v(?!\S+-custom\.)/m, 1)[0];
+const contributorCredits = readFileSync(resolve(webDir, "../README.md"), "utf8").match(/## 贡献者与团队[\s\S]*?(?=\n## |$)/)?.[0] ?? "";
 const apiProxyTarget = process.env.VITE_API_PROXY_TARGET?.trim() || "http://127.0.0.1:8080";
 
 export default defineConfig({
@@ -21,6 +23,7 @@ export default defineConfig({
     define: {
         __APP_VERSION__: JSON.stringify(appVersion),
         __APP_CHANGELOG__: JSON.stringify(appChangelog),
+        __CONTRIBUTOR_CREDITS__: JSON.stringify(contributorCredits),
         "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
         "import.meta.env.VITE_BUILD_COMMIT": JSON.stringify(buildCommit),
         "import.meta.env.VITE_BUILD_TIME": JSON.stringify(buildTime),

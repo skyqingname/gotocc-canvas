@@ -2,6 +2,7 @@
 
 declare const __APP_VERSION__: string;
 declare const __APP_CHANGELOG__: string;
+declare const __CONTRIBUTOR_CREDITS__: string;
 
 interface ImportMetaEnv {
     readonly VITE_AUDIO_STEM_MODEL_BASE_URL?: string;

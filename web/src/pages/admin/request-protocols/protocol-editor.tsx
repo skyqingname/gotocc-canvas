@@ -205,7 +205,7 @@ export function ProtocolEditor({ item, baseRelease, copy, onClose, onSaved }: { 
             rootClassName="request-protocol-drawer"
             footer={
                 <div className="protocol-editor-footer">
-                    <span>{readOnly ? "当前版本为只读；复制后可发布为自定义声明式插件。" : `发布为标准 .yingce-plugin 发行包 v${nextVersion}；旧版本自动归档，不会自动替换已锁版模型。`}</span>
+                    <span>{readOnly ? "当前版本为只读；复制后可发布为自定义声明式插件。" : `发布为标准插件包 v${nextVersion}；旧版本自动归档，不会自动替换已锁版模型。`}</span>
                     <Button onClick={close}>关闭</Button>
                     {!readOnly && (
                         <Button type="primary" disabled={busy || !checkedInput} loading={busy} onClick={() => void publish()}>

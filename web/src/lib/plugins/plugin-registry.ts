@@ -6,7 +6,7 @@ const registeredPlugins = new Map<string, RegisteredPlugin>();
 function assertManifest(manifest: PluginManifest) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(manifest.id)) throw new Error("插件 ID 必须使用 kebab-case");
     if (!manifest.name.trim() || !manifest.version.trim() || !manifest.apiVersion.trim()) throw new Error("插件清单缺少名称、版本或 API 版本");
-    if (manifest.apiVersion !== PLUGIN_API_VERSION) throw new Error(`不支持的插件 API 版本：${manifest.apiVersion}`);
+    if (manifest.apiVersion !== PLUGIN_API_VERSION && manifest.apiVersion !== "gotocanvas.plugin/v1") throw new Error(`不支持的插件 API 版本：${manifest.apiVersion}`);
     if (new Set(manifest.permissions).size !== manifest.permissions.length) throw new Error("插件权限不能重复");
     if (!manifest.contributes || Object.values(manifest.contributes).every((value) => !value || value.length === 0)) {
         throw new Error("插件至少需要声明一种贡献能力");

@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"yingce/backend/internal/assets"
+	"yingce/backend/internal/auth"
 	"yingce/backend/internal/model"
 
 	"gorm.io/gorm"
@@ -42,8 +43,8 @@ const (
 )
 
 const (
-	defaultAppearanceBrandName = "影策"
-	defaultAppearanceBrandSlug = "open-ai-canvas"
+	defaultAppearanceBrandName = auth.DefaultBrandName
+	defaultAppearanceBrandSlug = "gotocanvas"
 	defaultAppearanceSkinID    = "classic"
 	defaultAppearanceLogoURL   = "/logo.svg"
 	defaultAppearanceVideoURL  = "https://boss-shjd.biliapi.net/updream/aniforge/video/video_bbcb00bd-650d-4249-9346-5cd21fd2484c_m1hc-u0-1pu13x-3v1s.mp4"
@@ -298,7 +299,7 @@ func (s *Service) ResetAppearance(actor *model.User) (*AdminAppearanceSetting, e
 		return nil, err
 	}
 	after := defaultAppearanceSetting()
-	if err := s.appendAdminAudit(actor, "appearance.reset", "system_setting", appearanceSettingKey, "恢复影策默认品牌标识", map[string]any{"before": before, "after": after}); err != nil {
+	if err := s.appendAdminAudit(actor, "appearance.reset", "system_setting", appearanceSettingKey, "恢复默认品牌标识", map[string]any{"before": before, "after": after}); err != nil {
 		return nil, err
 	}
 	return s.AdminAppearance(actor)
@@ -450,12 +451,19 @@ func (s *Service) readAppearance() (*model.SystemSetting, AppearanceSetting, err
 	storedSchemaVersion := value.SchemaVersion
 	value.SchemaVersion = appearanceSchemaVersion
 	value.BrandName = strings.TrimSpace(value.BrandName)
-	if value.BrandName == "" {
+	if value.BrandName == "" || auth.IsLegacyBrand(value.BrandName) {
 		value.BrandName = defaultAppearanceBrandName
 	}
 	value.BrandSlug = strings.ToLower(strings.TrimSpace(value.BrandSlug))
-	if value.BrandSlug == "" {
+	if value.BrandSlug == "" || value.BrandSlug == "open-ai-canvas" || value.BrandSlug == "yingce" {
 		value.BrandSlug = defaultAppearanceBrandSlug
+	}
+	if auth.IsLegacyBrand(value.Canvas.AgentName) {
+		value.Canvas.AgentName = defaultCanvasAppearance().AgentName
+	}
+	// 早期版本可能把内置品牌文案写入外观设置。只处理站点文案，不改技能或作品内容。
+	for _, field := range []*string{&value.SEOTitle, &value.SEODescription, &value.SEOKeywords, &value.FooterCopyright, &value.AuthHeroTitle, &value.AuthHeroDescription} {
+		*field = siteBrandCopy(*field, value.BrandName)
 	}
 	value.AuthHeroTitle = normalizeAppearanceCopy(value.AuthHeroTitle)
 	if value.AuthHeroTitle == "" {

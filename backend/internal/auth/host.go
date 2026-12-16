@@ -11,7 +11,12 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-const DefaultBrandName = "影策"
+const DefaultBrandName = "GO TO CANVAS"
+
+func IsLegacyBrand(name string) bool {
+	name = strings.TrimSpace(name)
+	return name == "影策" || name == "影测" || strings.EqualFold(name, "Yingce") || strings.EqualFold(name, "Yingce Studio")
+}
 
 // Host 由组合根注入，避免 auth → service 回环。
 type Host interface {

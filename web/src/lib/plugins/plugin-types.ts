@@ -121,7 +121,7 @@ export type PluginPermission =
     | "external.open";
 
 export type PluginManifest = {
-    apiVersion: typeof PLUGIN_API_VERSION | "yingce.plugin/v2";
+    apiVersion: typeof PLUGIN_API_VERSION | "yingce.plugin/v2" | "gotocanvas.plugin/v1";
     id: string;
     name: string;
     version: string;

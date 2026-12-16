@@ -1,0 +1,1 @@
+export const DEFAULT_BRAND_NAME = "GO TO CANVAS";

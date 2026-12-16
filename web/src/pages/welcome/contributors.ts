@@ -1,5 +1,3 @@
-import readmeMarkdown from "../../../../README.md?raw";
-
 import { parseContributors } from "./contributors-parse";
 
 const contributorAvatarModules = import.meta.glob("../../../../assets/user-*", {
@@ -10,4 +8,4 @@ const contributorAvatarModules = import.meta.glob("../../../../assets/user-*", {
 
 export type { WelcomeContributor } from "./contributors-parse";
 
-export const welcomeContributors = parseContributors(readmeMarkdown, (avatarPath) => contributorAvatarModules[`../../../../${avatarPath}`]);
+export const welcomeContributors = parseContributors(__CONTRIBUTOR_CREDITS__, (avatarPath) => contributorAvatarModules[`../../../../${avatarPath}`]);
