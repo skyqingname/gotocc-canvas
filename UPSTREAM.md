@@ -6,8 +6,8 @@
 
 | 项 | 值 |
 | --- | --- |
-| 上游 Release | `v1.9.2` |
-| 上游提交 | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` |
+| 上游 Release | `v1.9.2`（另整合上游 `main` 至 `140d1f70`） |
+| 上游提交 | `140d1f70804bb5097f7fca9acd392ccfbb974e42` |
 | 整合方式 | 本仓库 `main` 直接从该提交起步，此前历史与上游一致 |
 
 ## 分支与来源
@@ -50,7 +50,7 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | GC-6 | 在线更新不保留数据库备份：Host Updater 去掉停服备份、备份磁盘预检和备份目录，回退只恢复旧配置与镜像；系统更新页去掉备份卡片。并入上游时，上游的数据库备份功能保持关闭 | `backend/internal/hostupdate/`、`backend/cmd/host-updater/main.go`、`scripts/install-host-updater.sh`、`web/src/pages/admin/settings/system-update-page.tsx`、`docs/content/docs/backend/system-update.mdx` | `v1.9.2-custom.002` |
 | GC-7 | 封装技能根据用户选择逐层读取，平台承担内部导航费。创作页按会话对同一技能只收一次技能费，替代 GC-5 的按次收费。自有迁移 v3 增加会话凭证和唯一索引 | `backend/internal/app/sealed_skill_*.go`、`backend/internal/database/migrations_gotocc.go`、`backend/internal/repository/skill_usage.go`、`web/src/pages/create/` 等 | `v1.9.2-custom.003` |
 | GC-8 | GO TO CANVAS 首屏、SSR 站点元数据、全尺寸光栅 Favicon、外观默认值、欢迎页及预览图、登录与导出文案、本地连接页面品牌对齐。站内更新日志仅列自有发行，插件展示与旧包兼容，保留技能原名和署名 | `web/index.html`、`web/public/`、`web/vite.config.ts`、`web/src/stores/use-appearance-store.ts`、`web/src/pages/welcome/`、`web/src/pages/bridge/`、`backend/internal/handler/site_index.go`、`backend/internal/app/appearance*.go`、`backend/internal/app/brand_gotocc.go`、`backend/internal/auth/` 等 | `v1.9.2-custom.004` |
-| GC-9 | 提前合入多平台「素材解析」（上游 PR #1288，数据库日志表迁入自有迁移 v4）以及经审查的提速与画布交互优化（#1274 十五项画布交互优化、#1127 画布保存按归属并行锁、#896 外链参考图免预下载、#1252 模型保存仅校验价格版本、#912 创作输入框粘贴参考媒体） | `backend/internal/app/media_parse*.go`、`backend/internal/mediaparse/`、`backend/internal/database/migrations_gotocc.go`、`backend/internal/app/canvas_storage_lock.go`、`web/src/pages/workbench/media-parse*`、`web/src/components/canvas/` 等 | 待发版 |
+| GC-9 | 提前合入多平台「素材解析」（上游 PR #1288，数据库日志表迁入自有迁移 v4）以及经审查的提速与画布交互优化（#1274 十五项画布交互优化、#1127 画布保存按归属并行锁、#896 外链参考图免预下载、#1252 模型保存仅校验价格版本、#912 创作输入框粘贴参考媒体） | `backend/internal/app/media_parse*.go`、`backend/internal/mediaparse/`、`backend/internal/database/migrations_gotocc.go`、`backend/internal/app/canvas_storage_lock.go`、`web/src/pages/workbench/media-parse*`、`web/src/components/canvas/` 等 | `v1.9.2-custom.004` |
 
 ## 发行对应
 
@@ -59,4 +59,4 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | `v1.9.2-custom.001` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-15 发布 |
 | `v1.9.2-custom.002` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-16 发布 |
 | `v1.9.2-custom.003` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-16 发布 |
-| `v1.9.2-custom.004` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-16 发布 |
+| `v1.9.2-custom.004` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 待发布（PR 已提交） |
