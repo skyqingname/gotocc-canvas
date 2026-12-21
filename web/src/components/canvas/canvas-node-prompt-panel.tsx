@@ -519,7 +519,7 @@ export function CanvasNodePromptPanel({
             }}
         >
             {isPortraitTexture ? (
-                <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
+                <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "bottomLeft"} autoAdjustOverflow={expanded} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
             ) : (
                 <div className="canvas-node-composer-mode">
                     <span className="canvas-node-composer-mode-icon" style={{ color: monochromeAccent }}>
@@ -714,6 +714,7 @@ export function CanvasNodePromptPanel({
                             showOptionPrices={creditsEnabled}
                             variant="creation"
                             showConfiguredModelName
+                            fixedPlacement={!expanded}
                             videoDraftMode={mode === "video" && Boolean(node.metadata?.videoDraftMode)}
                             onVideoDraftModeChange={
                                 mode === "video"
@@ -799,6 +800,8 @@ export function CanvasNodePromptPanel({
                             <CanvasImageSettingsPopover
                                 config={config}
                                 countLimit={batchLimit}
+                                placement={expanded ? "topRight" : "bottomLeft"}
+                                autoAdjustOverflow={expanded}
                                 getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                                 buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                                 onConfigChange={(key, value) => onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : key === "size" ? { size: value, imageSizeSource: "user" } : { [key]: value })}
@@ -810,6 +813,8 @@ export function CanvasNodePromptPanel({
                         <CanvasVideoSettingsPopover
                             config={config}
                             operation={resolvedRequirements.videoOperation}
+                            placement={expanded ? "topRight" : "bottomLeft"}
+                            autoAdjustOverflow={expanded}
                             getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                             buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                             onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))}
@@ -820,6 +825,8 @@ export function CanvasNodePromptPanel({
                             references={activeReferences}
                             referenceAudioLabels={activeReferences.filter((reference) => reference.kind === "audio").map(canvasReferenceDisplayName)}
                             onBindingsChange={(bindings) => onConfigChange(node.id, { audioVoiceBindings: bindings })}
+                            placement={expanded ? "topRight" : "bottomLeft"}
+                            autoAdjustOverflow={expanded}
                             buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                             onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value))}
                         />
