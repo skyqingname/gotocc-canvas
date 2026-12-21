@@ -51,6 +51,7 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | GC-7 | 封装技能根据用户选择逐层读取，平台承担内部导航费。创作页按会话对同一技能只收一次技能费，替代 GC-5 的按次收费。自有迁移 v3 增加会话凭证和唯一索引 | `backend/internal/app/sealed_skill_*.go`、`backend/internal/database/migrations_gotocc.go`、`backend/internal/repository/skill_usage.go`、`web/src/pages/create/` 等 | `v1.9.2-custom.003` |
 | GC-8 | GO TO CANVAS 首屏、SSR 站点元数据、全尺寸光栅 Favicon、外观默认值、欢迎页及预览图、登录与导出文案、本地连接页面品牌对齐。站内更新日志仅列自有发行，插件展示与旧包兼容，保留技能原名和署名 | `web/index.html`、`web/public/`、`web/vite.config.ts`、`web/src/stores/use-appearance-store.ts`、`web/src/pages/welcome/`、`web/src/pages/bridge/`、`backend/internal/handler/site_index.go`、`backend/internal/app/appearance*.go`、`backend/internal/app/brand_gotocc.go`、`backend/internal/auth/` 等 | `v1.9.2-custom.004` |
 | GC-9 | 提前合入多平台「素材解析」（上游 PR #1288，数据库日志表迁入自有迁移 v4）以及经审查的提速与画布交互优化（#1274 十五项画布交互优化、#1127 画布保存按归属并行锁、#896 外链参考图免预下载、#1252 模型保存仅校验价格版本、#912 创作输入框粘贴参考媒体） | `backend/internal/app/media_parse*.go`、`backend/internal/mediaparse/`、`backend/internal/database/migrations_gotocc.go`、`backend/internal/app/canvas_storage_lock.go`、`web/src/pages/workbench/media-parse*`、`web/src/components/canvas/` 等 | `v1.9.2-custom.004` |
+| GC-10 | 作品保存恢复与本地连接可靠性修复：已落盘视频登记失败可幂等恢复，桥接批授权与排队上传目标持久化，MCP 画布写入、回执摘要、重投递和节点删除连线保持一致 | backend/internal/app/task_media_recovery.go、backend/internal/app/bridge_jobs.go、backend/internal/app/bridge_mcp_proxy.go、backend/internal/app/bridge_session_grants.go、backend/internal/repository/bridge.go、yingce-bridge/internal/gate/、yingce-bridge/internal/ledger/ | v1.9.2-custom.004 |
 
 ## 发行对应
 
