@@ -264,12 +264,22 @@ func (g *Gate) replayOffer(offer protocol.JobOfferPayload, existing *ledger.Atte
 	case protocol.PhaseAwaitingLocalElevation:
 		now := time.Now().UTC()
 		if existing.ElevationExpiresAt == nil || !now.Before(*existing.ElevationExpiresAt) {
+			var listener func([]ledger.ElevationItem)
+			var items []ledger.ElevationItem
 			g.mu.Lock()
 			if pending, ok := g.elevations[offer.AttemptID]; ok {
 				delete(g.elevations, offer.AttemptID)
 				pending.timer.Stop()
+				listener = g.onElevation
+				items = make([]ledger.ElevationItem, 0, len(g.elevations))
+				for _, e := range g.elevations {
+					items = append(items, e.item)
+				}
 			}
 			g.mu.Unlock()
+			if listener != nil {
+				listener(items)
+			}
 			existing.ExecutionPhase = protocol.PhaseRejected
 			_ = g.ledger.SaveAttempt(*existing)
 			return g.emit(protocol.MsgJobRejected, protocol.JobRejectedPayload{
