@@ -278,6 +278,7 @@ func (s *Service) DecideBridgePairing(userID, rawUserCode, decision, deviceName 
 	}
 	now := time.Now().UTC()
 	var updated *model.BridgePairingSession
+	var reboundDeviceID string
 	err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var session model.BridgePairingSession
 		if err := tx.First(&session, "user_code_hash = ?", bridge.HashToken(code)).Error; err != nil {
@@ -308,9 +309,16 @@ func (s *Service) DecideBridgePairing(userID, rawUserCode, decision, deviceName 
 		switch {
 		case findErr == nil:
 			if existing.PublicKey != session.PublicKey {
-				// Rebind replaces the key explicitly upon user confirmation in Web pairing flow.
+				// Rebinding invalidates every credential issued to the previous key.
 				existing.PublicKey = session.PublicKey
 				existing.KeyThumbprint = session.KeyThumbprint
+				existing.AccessTokenHash = ""
+				existing.AccessTokenExpiresAt = nil
+				existing.RefreshTokenHash = ""
+				existing.RefreshTokenExpiresAt = nil
+				existing.RefreshRotatedAt = nil
+				existing.ConnectionEpoch++
+				reboundDeviceID = existing.ID
 			}
 			existing.Name = finalName
 			existing.Platform = session.Platform
@@ -361,6 +369,9 @@ func (s *Service) DecideBridgePairing(userID, rawUserCode, decision, deviceName 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if reboundDeviceID != "" {
+		s.bridgeHub().Disconnect(reboundDeviceID, "device_rebound")
 	}
 	status := "denied"
 	if decision == "approve" {

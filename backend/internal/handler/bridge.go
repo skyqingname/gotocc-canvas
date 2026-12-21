@@ -5,6 +5,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -619,23 +621,17 @@ func extractBearerToken(header string) string {
 	return ""
 }
 
-func requestPublicOrigin(c *gin.Context) string {
-	scheme := strings.TrimSpace(c.GetHeader("X-Forwarded-Proto"))
-	if scheme == "" {
-		if c.Request.TLS != nil {
-			scheme = "https"
-		} else {
-			scheme = "http"
-		}
-	}
-	host := strings.TrimSpace(c.GetHeader("X-Forwarded-Host"))
-	if host == "" {
-		host = c.Request.Host
-	} else {
-		host = strings.TrimSpace(strings.Split(host, ",")[0])
-	}
-	if host == "" {
+func requestPublicOrigin(_ *gin.Context) string {
+	raw := strings.TrimRight(strings.TrimSpace(os.Getenv("CANVAS_PUBLIC_BASE_URL")), "/")
+	if raw == "" {
 		return ""
 	}
-	return scheme + "://" + host
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User != nil || parsed.Host == "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return ""
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return ""
+	}
+	return strings.TrimRight(parsed.String(), "/")
 }

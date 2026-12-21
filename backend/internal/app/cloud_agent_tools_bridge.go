@@ -198,6 +198,9 @@ func cloudAgentHandleBridgeSubmitJob(_ *repository.Repository, userID string, st
 	}
 	args.AgentRunID = state.RuntimeRunID
 	args.CanvasID = state.Request.CanvasID
+	if state.Request.PageContext != nil {
+		args.ProjectID = state.Request.PageContext.ProjectID
+	}
 	args.OperationID = fmt.Sprintf("agent:%s:%s", state.RuntimeRunID, call.ID)
 	svc := cloudAgentToolService(services)
 	if svc == nil {

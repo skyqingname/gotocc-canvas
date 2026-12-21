@@ -774,6 +774,7 @@ func (s *Service) ReconcileBridgeJob(userID, jobID string, req BridgeReconcileRe
 		return nil, kernel.BadAuthRequest("请填写人工核对说明")
 	}
 	now := time.Now().UTC()
+	var disconnectDeviceID string
 	err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var job model.BridgeJob
 		if err := tx.First(&job, "id = ? AND user_id = ?", jobID, userID).Error; err != nil {
@@ -782,6 +783,15 @@ func (s *Service) ReconcileBridgeJob(userID, jobID string, req BridgeReconcileRe
 			}
 			return err
 		}
+		if job.ReconcileState != bridge.ReconcileReconciling && job.ReconcileState != bridge.ReconcileOutcomeUnknown {
+			return kernel.NewAppError(409, "当前任务不在待人工核对状态")
+		}
+		if err := tx.Model(&model.BridgeControlOutbox{}).
+			Where("job_id = ? AND attempt_id = ? AND acknowledged_at IS NULL", job.ID, job.ActiveAttemptID).
+			Update("acknowledged_at", now).Error; err != nil {
+			return err
+		}
+		disconnectDeviceID = job.DeviceID
 		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
 			"execution_phase": outcome,
 			"reconcile_state": bridge.ReconcileHumanReconciled,
@@ -805,6 +815,9 @@ func (s *Service) ReconcileBridgeJob(userID, jobID string, req BridgeReconcileRe
 	})
 	if err != nil {
 		return nil, err
+	}
+	if disconnectDeviceID != "" {
+		s.bridgeHub().Disconnect(disconnectDeviceID, "job_reconciled")
 	}
 	return s.GetBridgeJob(userID, jobID)
 }
