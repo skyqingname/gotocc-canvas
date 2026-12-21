@@ -1138,6 +1138,9 @@ func (s *Service) handleBridgeJobStarted(sess *BridgeSession, p bridge.JobStarte
 		if p.PermitID == "" || p.PermitID != attempt.StartPermitID {
 			return errors.New("bridge start permit mismatch")
 		}
+		if attempt.StartNotAfter != nil && !now.Before(*attempt.StartNotAfter) {
+			return nil
+		}
 		if !bridge.CanTransitionPhase(job.ExecutionPhase, bridge.PhaseRunning) || !bridge.CanTransitionPhase(attempt.ExecutionPhase, bridge.PhaseRunning) {
 			return nil
 		}
