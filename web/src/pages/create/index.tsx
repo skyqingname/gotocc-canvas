@@ -1753,7 +1753,7 @@ export default function CreatePage() {
                     <span title={historySync.message}>{t(`create.historySync.${historySync.phase}`)}</span>
                     {historySync.message ? <span> · {historySync.message}</span> : null}
                     {historySync.phase === "error" ? (
-                        <button type="button" className="ml-2 underline" onClick={() => void historySessionRef.current?.sync()}>
+                        <button type="button" className="ml-2 underline" onClick={() => void historySessionRef.current?.sync(true)}>
                             {t("create.historySync.retry")}
                         </button>
                     ) : null}

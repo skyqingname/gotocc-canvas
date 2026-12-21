@@ -2956,7 +2956,24 @@ paths:
       tags: [bridge]
       summary: 双向 MCP 代理：带 revision 乐观锁批量修改画布
       parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
-      responses: { '200': { $ref: '#/components/responses/Envelope' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedRevision, ops]
+              properties:
+                expectedRevision: {type: integer, minimum: 0}
+                ops:
+                  type: array
+                  minItems: 1
+                  maxItems: 25
+                  items: {type: object, additionalProperties: true}
+                  description: 支持 add_node、update_node、connect_nodes、delete_node。文本节点的 patch.content 会替换富文本。
+      responses:
+        '200': { $ref: '#/components/responses/Envelope' }
+        '409': { description: 画布版本已更新，请重新读取后再提交 }
   /bridge/v1/mcp/assets:
     get:
       tags: [bridge]
@@ -6115,8 +6132,9 @@ paths:
     servers: *workspaceContentServers
     post:
       summary: 按稳定消息 ID 和修订增量保存或永久删除创作历史
-      description: 不覆盖整数组；metadata 与每条消息独立检查修订。成功结果 conflicts 给出采用云端版本的 metadata 或消息
-        ID；非法输入或资源/任务越权整批回滚。delete 不混合其他修改，不级联删除任务或媒体，旧设备不得复活同 ID。
+      description: metadata 与每条消息独立检查修订。conflicts 给出采用云端版本的 metadata 或消息 ID。
+        非法输入或无权访问的任务会使整批回滚。资源不可用时默认整批回滚，开启 allowPartial 后仅跳过相关消息。
+        delete 不混合其他修改，不级联删除任务或媒体，旧设备不得复活同 ID。
       parameters:
         - in: path
           name: id
@@ -6153,6 +6171,10 @@ paths:
                   maxItems: 100
                   items:
                     $ref: "#/components/schemas/CreationHistoryMessage"
+                allowPartial:
+                  type: boolean
+                  default: false
+                  description: 客户端须保留 deferredMessageIds 中的本机消息供重试
                 delete:
                   type: boolean
                   description: 永久删除标记，可先于首次上传建立
@@ -6411,6 +6433,7 @@ components:
       required: [id, revision]
       properties:
         id: {type: string, maxLength: 160}
+        beforeId: {type: string, maxLength: 160, description: 补传新消息时可指定本会话中紧随其后的已有消息}
         revision: {type: integer, minimum: 0}
         deleted:
           type: boolean
@@ -6436,6 +6459,10 @@ components:
           type: array
           items: {type: string}
           description: metadata 或采用云端版本的消息 ID
+        deferredMessageIds:
+          type: array
+          items: {type: string}
+          description: 因素材不可用而未写入的消息 ID，只在部分同步响应中返回
     MCPParameter:
       type: object
       additionalProperties: false

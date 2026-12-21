@@ -17,6 +17,28 @@ type gotoccSchemaMigration schemaMigration
 
 func (gotoccSchemaMigration) TableName() string { return "gotocc_schema_migrations" }
 
+// .004 已将 Bridge 列记在主序列 130。保留该行、签名和执行顺序，
+// 上游从 130 起仅在本仓库落库时顺延一位。迁移和启动校验使用同一份计划。
+func withLegacyBridgeMigration(upstream []migration) []migration {
+	legacy := migration{version: 130, name: "yingce_bridge_pending_upload_targets", checksum: "sha256:yingce-bridge-pending-upload-targets-v130-20261221", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.BridgeJob{}, "PendingUploadsJSON") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.BridgeJob{}, "PendingUploadsJSON")
+	}}
+	plan := make([]migration, 0, len(upstream)+1)
+	for _, step := range upstream {
+		if step.version >= legacy.version {
+			step.version++
+		}
+		plan = append(plan, step)
+		if step.version == legacy.version-1 {
+			plan = append(plan, legacy)
+		}
+	}
+	return plan
+}
+
 // gotoccSchemaMigrations 是自有发行的迁移序列，版本号从 1 递增，只追加不改写。
 var gotoccSchemaMigrations = []migration{
 	{version: 1, name: "sealed_skills", checksum: "sha256:gotocc-sealed-skills-v1-20261215", apply: migrateSealedSkills},

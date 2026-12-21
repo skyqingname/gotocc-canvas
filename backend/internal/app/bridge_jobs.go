@@ -734,7 +734,7 @@ func (s *Service) CancelBridgeJob(userID, jobID, reason string) (*BridgeJobView,
 			}
 			return err
 		}
-		if bridge.IsTerminalPhase(job.ExecutionPhase) {
+		if bridge.IsTerminalPhase(job.ExecutionPhase) || job.CancelIntent == bridge.CancelRequested {
 			return nil
 		}
 		fields := map[string]any{
@@ -749,10 +749,22 @@ func (s *Service) CancelBridgeJob(userID, jobID, reason string) (*BridgeJobView,
 		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(fields).Error; err != nil {
 			return err
 		}
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", job.ActiveAttemptID).Updates(map[string]any{
+		attemptFields := map[string]any{
 			"cancel_intent": fields["cancel_intent"],
 			"updated_at":    now,
-		}).Error
+		}
+		if fields["execution_phase"] == bridge.PhaseCancelled {
+			attemptFields["execution_phase"] = bridge.PhaseCancelled
+		}
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ? AND job_id = ?", job.ActiveAttemptID, job.ID).Updates(attemptFields).Error; err != nil {
+			return err
+		}
+		// Once cancellation is durable a reconnect must never issue a new start.
+		if err := tx.Model(&model.BridgeControlOutbox{}).
+			Where("job_id = ? AND attempt_id = ? AND message_type IN ? AND acknowledged_at IS NULL", job.ID, job.ActiveAttemptID, []string{bridge.MsgJobOffer, bridge.MsgJobStartPermit}).
+			Update("acknowledged_at", now).Error; err != nil {
+			return err
+		}
 		payload, _ := json.Marshal(bridge.JobCancelPayload{
 			JobID:     job.ID,
 			AttemptID: job.ActiveAttemptID,
@@ -897,6 +909,15 @@ func (s *Service) HandleBridgeMessage(sess *BridgeSession, env bridge.Envelope) 
 			CreatedAt:      now,
 		})
 		return err
+	case bridge.MsgJobCancelAck:
+		var p bridge.JobCancelAckPayload
+		if err := json.Unmarshal(env.Payload, &p); err != nil || p.MessageID == "" {
+			return errors.New("invalid bridge cancel acknowledgement")
+		}
+		if s.bridgeHub().ConnectedEpoch(sess.DeviceID) != sess.Epoch {
+			return errors.New("stale bridge session")
+		}
+		return s.repo.AckBridgeCancel(p.MessageID, sess.DeviceID, now)
 	case bridge.MsgJobPrepared:
 		var p bridge.JobPreparedPayload
 		if err := json.Unmarshal(env.Payload, &p); err != nil {
@@ -1091,14 +1112,16 @@ func (s *Service) handleBridgeJobRejected(sess *BridgeSession, p bridge.JobRejec
 		if job.ActiveAttemptID != attempt.ID {
 			return nil
 		}
-		_ = tx.Model(&model.BridgeControlOutbox{}).
-			Where("device_id = ? AND job_id = ? AND attempt_id = ?", sess.DeviceID, job.ID, attempt.ID).
-			Update("acknowledged_at", now).Error
 		if bridge.IsTerminalPhase(job.ExecutionPhase) || bridge.IsTerminalPhase(attempt.ExecutionPhase) || job.ReconcileState == bridge.ReconcileHumanReconciled || attempt.ReconcileState == bridge.ReconcileHumanReconciled {
 			return nil
 		}
 		if !bridge.CanTransitionPhase(job.ExecutionPhase, bridge.PhaseRejected) || !bridge.CanTransitionPhase(attempt.ExecutionPhase, bridge.PhaseRejected) {
 			return nil
+		}
+		if err := tx.Model(&model.BridgeControlOutbox{}).
+			Where("device_id = ? AND job_id = ? AND attempt_id = ? AND acknowledged_at IS NULL", sess.DeviceID, job.ID, attempt.ID).
+			Update("acknowledged_at", now).Error; err != nil {
+			return err
 		}
 		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
 			"execution_phase": bridge.PhaseRejected,

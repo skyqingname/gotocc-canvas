@@ -16,6 +16,7 @@ import (
 
 type CreationHistoryMessage struct {
 	ID       string         `json:"id"`
+	BeforeID string         `json:"beforeId,omitempty"`
 	Revision int64          `json:"revision"`
 	Data     map[string]any `json:"data"`
 	Deleted  bool           `json:"deleted,omitempty"`
@@ -26,14 +27,16 @@ type CreationHistoryMetadata struct {
 	CanvasID string `json:"canvasId,omitempty"`
 }
 type CreationHistoryMutation struct {
-	Metadata *CreationHistoryMetadata `json:"metadata,omitempty"`
-	Messages []CreationHistoryMessage `json:"messages,omitempty"`
-	Delete   bool                     `json:"delete,omitempty"`
+	Metadata     *CreationHistoryMetadata `json:"metadata,omitempty"`
+	Messages     []CreationHistoryMessage `json:"messages,omitempty"`
+	Delete       bool                     `json:"delete,omitempty"`
+	AllowPartial bool                     `json:"allowPartial,omitempty"`
 }
 type CreationHistoryDetail struct {
 	model.CreationConversation
-	Messages  []CreationHistoryMessage `json:"messages"`
-	Conflicts []string                 `json:"conflicts"`
+	Messages           []CreationHistoryMessage `json:"messages"`
+	Conflicts          []string                 `json:"conflicts"`
+	DeferredMessageIDs []string                 `json:"deferredMessageIds,omitempty"`
 }
 
 var historyID = regexp.MustCompile(`^[a-zA-Z0-9_:\-]{1,160}$`)
@@ -231,6 +234,7 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 		return nil, BadAuthRequest("删除不能混合其他修改")
 	}
 	conflicts := []string{}
+	var deferred []string
 	var result *CreationHistoryDetail
 	err := s.repo.MutateCreationConversation(userID, id, func(row *model.CreationConversation, repo *repository.Repository) error {
 		if row.Deleted {
@@ -282,7 +286,7 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 		}
 		seen := map[string]bool{}
 		for _, item := range req.Messages {
-			if !historyID.MatchString(item.ID) || item.Revision < 0 || seen[item.ID] {
+			if !historyID.MatchString(item.ID) || item.Revision < 0 || seen[item.ID] || (item.BeforeID != "" && (!historyID.MatchString(item.BeforeID) || item.BeforeID == item.ID)) {
 				return BadAuthRequest("无效或重复的消息 ID")
 			}
 			seen[item.ID] = true
@@ -341,13 +345,24 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 			if err != nil {
 				return err
 			}
-			if len(owned) != len(resources) {
-				return BadAuthRequest("消息引用的资源不存在或无权访问")
-			}
+			available := len(owned) == len(resources)
 			for _, resource := range owned {
 				if resource.Status != model.ResourceStatusReady {
-					return BadAuthRequest("消息引用的资源尚不可用")
+					available = false
+					break
 				}
+			}
+			// Older clients acknowledge the whole request. Only opt-in clients
+			// can safely retain an unsaved message alongside a newer snapshot.
+			if !available {
+				if req.AllowPartial {
+					deferred = append(deferred, item.ID)
+					continue
+				}
+				if len(owned) != len(resources) {
+					return BadAuthRequest("消息引用的资源不存在或无权访问")
+				}
+				return BadAuthRequest("消息引用的资源尚不可用")
 			}
 			if tasks, ok := item.Data["taskIds"].([]any); ok {
 				for _, taskID := range tasks {
@@ -368,6 +383,20 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 			} else {
 				sequence++
 				message.Sequence = sequence
+				// A deferred prompt may arrive after its reply. Insert it before
+				// the next known message without changing any content revisions.
+				if anchor, ok := byID[item.BeforeID]; ok && anchor.Sequence > 0 {
+					message.Sequence = anchor.Sequence
+					if err := repo.MakeCreationMessageRoom(userID, id, anchor.Sequence); err != nil {
+						return err
+					}
+					for key, current := range byID {
+						if current.Sequence >= anchor.Sequence {
+							current.Sequence++
+							byID[key] = current
+						}
+					}
+				}
 			}
 			if err := repo.SaveCreationConversationMessage(&message, resources); err != nil {
 				return err
@@ -386,6 +415,7 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 		}
 		result.CreationConversation = *row
 		result.Conflicts = conflicts
+		result.DeferredMessageIDs = deferred
 		return nil
 	})
 	return result, err

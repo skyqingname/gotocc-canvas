@@ -231,6 +231,13 @@ func (m *Manager) StartUpdate(targetVersion string) (Status, error) {
 	return m.snapshotLocked(), nil
 }
 
+// The updater restores files and images only. The .004 migration raised
+// schema 121 to 130 and the preceding binaries refuse to open that database.
+func incompatibleCanvasRollback(current, target string) bool {
+	const boundary = "v1.9.2-custom.004"
+	return target != "" && CompareVersions(current, boundary) >= 0 && CompareVersions(target, boundary) < 0
+}
+
 func (m *Manager) StartRollback(reason string) (Status, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -246,6 +253,9 @@ func (m *Manager) StartRollback(reason string) (Status, error) {
 	}
 	now := time.Now().UTC()
 	target := m.state.RollbackVersion
+	if incompatibleCanvasRollback(current, target) {
+		return m.snapshotLocked(), errors.New("旧版本无法读取当前数据库，已阻止停服回退")
+	}
 	m.state.Operation = Operation{
 		ID:            randomID(),
 		Phase:         PhaseRollingBack,
@@ -391,6 +401,11 @@ func (m *Manager) failBeforeMigration(cause error, version string) {
 
 func (m *Manager) failWithRollback(cause error, targetVersion string) {
 	m.mu.Lock()
+	if m.state.Operation.Phase != PhaseMigrating && incompatibleCanvasRollback(m.state.Operation.TargetVersion, targetVersion) {
+		m.mu.Unlock()
+		m.failWithoutRollback(PhaseManualIntervention, fmt.Errorf("数据库已升级，旧版本不兼容，需人工处理：%w", cause))
+		return
+	}
 	m.state.Operation.Error = safeOperationError(cause)
 	m.state.Operation.AutomaticRollback = true
 	m.state.Operation.Phase = PhaseRollingBack
@@ -458,6 +473,10 @@ func (m *Manager) snapshotLocked() Status {
 	}
 	if status.LatestRelease != nil && err == nil {
 		status.UpdateAvailable = CompareVersions(current, status.LatestRelease.Version) < 0
+	}
+	if incompatibleCanvasRollback(current, status.RollbackVersion) {
+		status.Checks = append(status.Checks, Check{Key: "rollback", Label: "旧版回退", Status: "failed", Detail: "旧版本无法读取当前数据库，已禁用停服回退"})
+		status.RollbackVersion = ""
 	}
 	return status
 }

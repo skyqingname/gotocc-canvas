@@ -8,12 +8,13 @@
 | --- | --- |
 | 上游 Release | `v1.9.2`（另整合上游 `main` 至 `140d1f70`） |
 | 上游提交 | `140d1f70804bb5097f7fca9acd392ccfbb974e42` |
-| 整合方式 | 本仓库 `main` 直接从该提交起步，此前历史与上游一致 |
+| 整合方式 | 初始基线为 `v1.9.2`。`.004` 通过合并提交 `2bcd7c49` 提前纳入 `main@140d1f70`，`.005` 沿用该基线 |
 
 ## 分支与来源
 
 - `main` 是自有主干：上游 Release 加自有改动。自有开发从 `main` 开分支，经 PR 合回。
-- 上游只按正式 Release tag 并入，不跟上游 `main` 的中间提交。
+- 常规同步只按上游正式 Release tag 并入。`.004` 提前整合为单次例外。
+- `.004` 已将 Bridge 上传目标记录为主序列 130，保留原名和校验值。后续合入的上游迁移在源码保留原编号，更新 `upstreamSchemaVersion`，`withLegacyBridgeMigration` 在生成本仓库执行计划时将上游 130 及以后顺延一位。新增自有迁移仍走独立序列。
 - 本仓库不保存上游的 tag。自有发行 tag 与上游 tag 同名时，以“仓库 + tag + 提交”区分。
 - 要回馈上游的修复，另在分叉 `skyqingname/open-ai-canvas` 开分支向上游提 PR，不从本仓库直接提。
 
@@ -52,6 +53,7 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | GC-8 | GO TO CANVAS 首屏、SSR 站点元数据、全尺寸光栅 Favicon、外观默认值、欢迎页及预览图、登录与导出文案、本地连接页面品牌对齐。站内更新日志仅列自有发行，插件展示与旧包兼容，保留技能原名和署名 | `web/index.html`、`web/public/`、`web/vite.config.ts`、`web/src/stores/use-appearance-store.ts`、`web/src/pages/welcome/`、`web/src/pages/bridge/`、`backend/internal/handler/site_index.go`、`backend/internal/app/appearance*.go`、`backend/internal/app/brand_gotocc.go`、`backend/internal/auth/` 等 | `v1.9.2-custom.004` |
 | GC-9 | 提前合入多平台「素材解析」（上游 PR #1288，数据库日志表迁入自有迁移 v4）以及经审查的提速与画布交互优化（#1274 十五项画布交互优化、#1127 画布保存按归属并行锁、#896 外链参考图免预下载、#1252 模型保存仅校验价格版本、#912 创作输入框粘贴参考媒体） | `backend/internal/app/media_parse*.go`、`backend/internal/mediaparse/`、`backend/internal/database/migrations_gotocc.go`、`backend/internal/app/canvas_storage_lock.go`、`web/src/pages/workbench/media-parse*`、`web/src/components/canvas/` 等 | `v1.9.2-custom.004` |
 | GC-10 | 作品保存恢复与本地连接可靠性修复：已落盘视频登记失败可幂等恢复，桥接批授权与排队上传目标持久化，MCP 画布写入、回执摘要、重投递和节点删除连线保持一致 | backend/internal/app/task_media_recovery.go、backend/internal/app/bridge_jobs.go、backend/internal/app/bridge_mcp_proxy.go、backend/internal/app/bridge_session_grants.go、backend/internal/repository/bridge.go、yingce-bridge/internal/gate/、yingce-bridge/internal/ledger/ | v1.9.2-custom.004 |
+| GC-11 | 创作历史部分同步、技能费关联查询、迁移 130 兼容与旧版回退检查，Bridge 画布操作、取消确认和自有安装包发行 | `backend/internal/`、`web/src/`、`yingce-bridge/`、`scripts/bridge/`、`.github/workflows/bridge-release.yml` | `v1.9.2-custom.005` |
 
 ## 发行对应
 
@@ -60,4 +62,5 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | `v1.9.2-custom.001` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-15 发布 |
 | `v1.9.2-custom.002` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-16 发布 |
 | `v1.9.2-custom.003` | `v1.9.2` | `ff1211f762c9922e5b7ea89e7da69243be1e4c11` | 2026-12-16 发布 |
-| `v1.9.2-custom.004` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 待发布（PR 已提交） |
+| `v1.9.2-custom.004` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-21 发布，`3e8b65b5` |
+| `v1.9.2-custom.005` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-21 发布 |

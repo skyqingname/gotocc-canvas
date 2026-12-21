@@ -11,6 +11,9 @@ permissions:
 
 jobs:
   build-core-and-desktop:
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -96,7 +99,7 @@ jobs:
       - name: Install desktop frontend dependencies
         if: matrix.desktop
         working-directory: yingce-bridge-desktop
-        run: bun install
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Build Tauri 2 installer
         if: matrix.desktop
@@ -110,15 +113,20 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          for key in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [[ -z "${!key}" ]]; then unset "$key"; fi
+          done
           if [[ "${{ matrix.goos }}" == "darwin" ]]; then
             bun run tauri build --target ${{ matrix.target }} --bundles app
           else
-            bun run tauri build --target ${{ matrix.target }}
+            bun run tauri build --target ${{ matrix.target }} --bundles nsis
           fi
 
       - name: Package macOS DMG without Finder AppleScript
         if: matrix.goos == 'darwin'
         shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
           VERSION="${GITHUB_REF_NAME#bridge-v}"
           if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.1"; fi
@@ -139,7 +147,9 @@ jobs:
         if: matrix.desktop && matrix.goos == 'windows'
         shell: bash
         run: |
-          find yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle -type f -name "*-setup.exe" -exec cp {} dist-bridge/ \;
+          VERSION="${GITHUB_REF_NAME#bridge-v}"
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.1"; fi
+          cp yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe "dist-bridge/Yingce-Bridge_${VERSION}_x64-setup.exe"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -164,4 +174,10 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*
-          generate_release_notes: true
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          body: |
+            GO TO CANVAS 本地连接客户端（预发布版）
+            提供 macOS、Windows 桌面安装包和 macOS、Windows、Linux 命令行版。
+            本版未配置商业代码签名，首次启动可能收到系统提示。安装前请核对校验清单。

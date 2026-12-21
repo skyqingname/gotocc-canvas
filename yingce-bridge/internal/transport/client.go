@@ -303,21 +303,23 @@ func (c *Client) connectOnce(ctx context.Context, binding *identity.ServerBindin
 			return err
 		}
 		switch env.Type {
+		// Process control transitions in wire order. HandleStartPermit starts
+		// the actual work in its own goroutine after registering cancellation.
 		case protocol.MsgJobOffer:
-			go func(e protocol.Envelope) {
-				if err := c.gate.HandleOffer(e); err != nil {
-					slog.Warn("bridge handle offer failed", "messageId", e.MessageID, "error", err)
-				}
-			}(env)
+			if err := c.gate.HandleOffer(env); err != nil {
+				slog.Warn("bridge handle offer failed", "messageId", env.MessageID, "error", err)
+			}
 		case protocol.MsgJobStartPermit:
-			go func(e protocol.Envelope) {
-				if err := c.gate.HandleStartPermit(e); err != nil {
-					slog.Warn("bridge handle start permit failed", "messageId", e.MessageID, "error", err)
-				}
-			}(env)
+			if err := c.gate.HandleStartPermit(env); err != nil {
+				slog.Warn("bridge handle start permit failed", "messageId", env.MessageID, "error", err)
+			}
 		case protocol.MsgJobCancel:
 			if err := c.gate.HandleCancel(env); err != nil {
 				slog.Warn("bridge handle cancel failed", "messageId", env.MessageID, "error", err)
+				continue
+			}
+			if err := c.SendMessage(protocol.MsgJobCancelAck, protocol.JobCancelAckPayload{MessageID: env.MessageID}); err != nil {
+				return err
 			}
 		case protocol.MsgReceiptCommitted:
 			var ack protocol.ReceiptCommittedPayload

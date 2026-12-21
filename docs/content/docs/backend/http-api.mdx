@@ -204,11 +204,18 @@ description: 信封、错误码与 OpenAPI
 
 - `GET /creation-conversations?after=<id>`：当前账号摘要（含永久删除标记），按 ID 升序每页 100 条；`next=""` 表示结束。列表缺项不是删除命令。
 - `GET /creation-conversations/:id`：一致性快照，含整体 revision、metadataRevision、逐条消息的 revision 和 deleted。
-- `POST /creation-conversations/:id/sync`：`{metadata?:{revision,title,canvasId?},messages?:[{id,revision,data?,deleted?}],delete?:boolean}`。成功结果的 conflicts 列出采用云端版本的 metadata 或消息 ID；冲突不阻止不同消息追加，非法字段或越权则整批回滚。
+- `POST /creation-conversations/:id/sync` 接受 `{metadata?:{revision,title,canvasId?},messages?:[{id,revision,data?,deleted?,beforeId?}],delete?:boolean,allowPartial?:boolean}`。`conflicts` 列出采用云端版本的 metadata 或消息 ID。非法字段和无权访问的任务仍会触发整批回滚。
+- `allowPartial` 默认关闭。开启时，素材缺失、无权访问或尚未就绪的消息不会写入，响应的 `deferredMessageIds` 列出这些消息的 ID。客户端应保留本机正文和素材引用，修正后重试。补传新消息可用 `beforeId` 指定同一会话中紧随其后的已存消息，以恢复问答顺序。
 
 同步与附件上传携带 `X-Canvas-Expected-User`；该值必须匹配 Cookie 身份，否则返回 403，不能用 Header 代替身份认证。单条消息删除清空正文、保留永久标记；整段对话删除清空消息及资源索引，均不取消任务或删除素材。相同正文的重试幂等；过期修订不会覆盖新正文，已完成消息不会退回等待状态。
 
 浏览器在同一个账号缓存信封中保存正文、已确认修订、待删记录和冲突副本；恢复旧本地历史时保留旧键。断网失败显示未同步，可重试；在线、窗口聚焦及可见时定期拉取。多端冲突保留服务端版本，可在“查看历史副本”中查看消息、下载原始备份、保留当前版本或恢复为独立新对话。处理状态在本机成功落盘后更新，已处理副本继续保留，不再使同步状态持续报警；同一对话的新冲突仍独立提示。恢复不覆盖原对话或删除标记，也不重新生成内容或扣费；恢复后仍需检查同步结果。副本及其处理状态属于当前账号、当前浏览器缓存，不随服务端历史跨设备分发。游客记录仅在本机保存。
+
+## Bridge 画布读写与取消
+
+设备先读取 `GET /bridge/v1/mcp/canvases/:id`，再向同一路径下的 `/ops` 提交 `expectedRevision` 和 1 至 25 条操作。过期版本返回 409。文本节点的 `patch.content` 替换正文并清除旧富文本，其他元数据保留。连线使用 `fromNodeId`、`toNodeId`，删除节点会移除相关连线。
+
+`job.cancel` 在设备记入本机账本后，以 `job.cancel_ack` 回传原 `messageId`。确认表示取消请求已收到，运行中任务的最终结果仍以执行回执或人工核对为准。
 
 ## Agent MCP
 

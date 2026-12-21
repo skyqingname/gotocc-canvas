@@ -49,6 +49,7 @@ const (
 	MsgJobStarted           = "job.started"
 	MsgJobProgress          = "job.progress"
 	MsgJobCancel            = "job.cancel"
+	MsgJobCancelAck         = "job.cancel_ack"
 	MsgJobReceipt           = "job.receipt"
 	MsgReceiptCommitted     = "receipt.committed"
 	MsgReconcileSnapshot    = "reconcile.snapshot"
@@ -320,6 +321,10 @@ type JobProgressPayload struct {
 	Stage       string `json:"stage,omitempty"`
 	ProgressPct int    `json:"progressPct,omitempty"`
 	Message     string `json:"message,omitempty"`
+}
+
+type JobCancelAckPayload struct {
+	MessageID string `json:"messageId"`
 }
 
 type JobCancelPayload struct {

@@ -302,7 +302,7 @@ export default function SystemUpdatePage() {
                                 <dd>{status.rollbackVersion}</dd>
                             </dl>
                         ) : (
-                            <p>完成一次在线更新后，可回退到更新前的版本。</p>
+                            <p>{status?.checks?.find((check) => check.key === "rollback")?.detail || "在线更新完成后，兼容当前数据库的旧版本会显示在这里。"}</p>
                         )}
                     </div>
                 </SettingsSectionCard>

@@ -602,14 +602,15 @@ func (s *Service) AuthenticateBridgeDevice(accessToken string) (*model.BridgeDev
 }
 
 func (s *Service) BridgeLatestRelease() BridgeReleaseManifest {
+	const bundledVersion = "2.0.0-alpha.1"
 	version := strings.TrimSpace(os.Getenv("CANVAS_BRIDGE_VERSION"))
 	if version == "" {
-		version = "2.0.0-alpha.1"
+		version = bundledVersion
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("CANVAS_BRIDGE_DOWNLOAD_BASE_URL")), "/")
-	downloadReady := baseURL != ""
+	downloadReady := baseURL != "" || version == bundledVersion
 	if baseURL == "" {
-		baseURL = "https://github.com/ddcat-ai/open-ai-canvas/releases/download/bridge-v" + version
+		baseURL = "https://github.com/skyqingname/gotocc-canvas/releases/download/bridge-v" + version
 	}
 	return BridgeReleaseManifest{
 		Version:       version,
@@ -637,7 +638,7 @@ func (s *Service) BridgeLatestRelease() BridgeReleaseManifest {
 			{
 				Platform:  "darwin",
 				Arch:      "arm64",
-				Label:     "macOS Apple 芯片 (M1–M4)",
+				Label:     "macOS Apple 芯片",
 				Format:    ".dmg",
 				Filename:  fmt.Sprintf("Yingce-Bridge_%s_aarch64.dmg", version),
 				URL:       fmt.Sprintf("%s/Yingce-Bridge_%s_aarch64.dmg", baseURL, version),
