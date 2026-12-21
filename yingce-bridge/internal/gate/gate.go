@@ -193,44 +193,116 @@ func (g *Gate) HandleOffer(env protocol.Envelope) error {
 		g.mu.Unlock()
 	}
 	if existing, err := g.ledger.GetAttempt(offer.AttemptID); err == nil {
-		// Server outbox redelivers the same MessageID until OFFER is acknowledged.
-		// Re-send PREPARED if we are still awaiting start_permit so a dropped frame self-heals.
-		if existing.ExecutionPhase == protocol.PhasePrepared && existing.PermitID == "" && !existing.CancelRequested {
-			g.mu.Lock()
-			g.preparedAt[offer.AttemptID] = time.Now()
-			g.mu.Unlock()
-			return g.sendPrepared(offer, existing.PreparedNonce, existing.GrantRevision)
-		}
-		return nil
+		return g.replayOffer(offer, existing)
 	}
 	inserted, err := g.ledger.RecordInboxMessage(env.MessageID)
 	if err != nil {
 		return err
 	}
 	if !inserted {
-		return nil
+		// A prior delivery may have failed after recording the inbox row but before
+		// creating the attempt. Remove that stale marker and retry the offer.
+		if existing, err := g.ledger.GetAttempt(offer.AttemptID); err == nil {
+			return g.replayOffer(offer, existing)
+		}
+		if err := g.ledger.DeleteInboxMessage(env.MessageID); err != nil {
+			return fmt.Errorf("清理失败的本地任务收件箱记录: %w", err)
+		}
 	}
-	discardInbox := func() {
-		_ = g.ledger.DeleteInboxMessage(env.MessageID)
+	discardInbox := func(cause error) error {
+		if cleanupErr := g.ledger.DeleteInboxMessage(env.MessageID); cleanupErr != nil {
+			return errors.Join(cause, fmt.Errorf("清理失败的本地任务收件箱记录: %w", cleanupErr))
+		}
+		return cause
 	}
 	grant, err := g.ledger.LoadGrant()
 	if err != nil {
-		discardInbox()
-		return err
+		return discardInbox(err)
 	}
 	reason, detail := g.evaluateEnvelope(grant, offer)
 	if reason != "" {
 		g.Log("warn", "elevation", offer.JobID, offer.AttemptID, offer.Command, "任务超出当前信任范围，等待你在本机确认："+detail)
 		if err := g.queueElevation(offer, grant, reason, detail); err != nil {
-			discardInbox()
-			return err
+			return discardInbox(err)
 		}
 		return nil
 	}
 	g.Log("info", "job", offer.JobID, offer.AttemptID, offer.Command, "收到来自在线影策的任务，正在校验本地策略")
 	if err := g.prepareAttempt(offer, grant.GrantRevision); err != nil {
-		discardInbox()
-		return err
+		return discardInbox(err)
+	}
+	return nil
+}
+
+func (g *Gate) replayOffer(offer protocol.JobOfferPayload, existing *ledger.AttemptRecord) error {
+	switch existing.ExecutionPhase {
+	case protocol.PhasePrepared:
+		// Server outbox redelivers the same MessageID until OFFER is acknowledged.
+		// Re-send PREPARED if we are still awaiting start_permit so a dropped frame self-heals.
+		if existing.PermitID == "" && !existing.CancelRequested {
+			g.mu.Lock()
+			g.preparedAt[offer.AttemptID] = time.Now()
+			g.mu.Unlock()
+			return g.sendPrepared(offer, existing.PreparedNonce, existing.GrantRevision)
+		}
+	case protocol.PhaseAwaitingLocalElevation:
+		now := time.Now().UTC()
+		if existing.ElevationExpiresAt == nil || !now.Before(*existing.ElevationExpiresAt) {
+			existing.ExecutionPhase = protocol.PhaseRejected
+			_ = g.ledger.SaveAttempt(*existing)
+			return g.emit(protocol.MsgJobRejected, protocol.JobRejectedPayload{
+				JobID:     offer.JobID,
+				AttemptID: offer.AttemptID,
+				Reason:    protocol.ReasonElevationTimeout,
+				Detail:    "本机确认窗口已过期，请重新发起任务",
+			})
+		}
+		exp := *existing.ElevationExpiresAt
+		var listener func([]ledger.ElevationItem)
+		var items []ledger.ElevationItem
+		g.mu.Lock()
+		if _, ok := g.elevations[offer.AttemptID]; !ok {
+			remaining := time.Until(exp)
+			if remaining <= 0 {
+				g.mu.Unlock()
+				return nil
+			}
+			item := ledger.ElevationItem{
+				AttemptID:     offer.AttemptID,
+				JobID:         offer.JobID,
+				Command:       offer.Command,
+				Reason:        existing.ElevationReason,
+				Detail:        existing.ElevationDetail,
+				Summary:       summarizeOffer(offer),
+				ArgumentsJSON: string(offer.Arguments),
+				ExpiresAt:     exp,
+			}
+			timer := time.AfterFunc(remaining, func() {
+				_, _ = g.ResolveElevation(offer.AttemptID, "deny")
+			})
+			g.elevations[offer.AttemptID] = &pendingElevation{item: item, offer: offer, timer: timer}
+			listener = g.onElevation
+			items = make([]ledger.ElevationItem, 0, len(g.elevations))
+			for _, e := range g.elevations {
+				items = append(items, e.item)
+			}
+		}
+		g.mu.Unlock()
+		if listener != nil {
+			listener(items)
+		}
+		remaining := int(time.Until(exp).Seconds())
+		if remaining < 1 {
+			remaining = 1
+		}
+		return g.emit(protocol.MsgJobElevationRequired, protocol.JobElevationRequiredPayload{
+			JobID:         offer.JobID,
+			AttemptID:     offer.AttemptID,
+			Reason:        existing.ElevationReason,
+			Detail:        existing.ElevationDetail,
+			GrantRevision: existing.GrantRevision,
+			ExpiresInSec:  remaining,
+		})
 	}
 	return nil
 }

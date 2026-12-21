@@ -202,10 +202,9 @@ func (r *Repository) CreateBridgeJobWithOutboxAndGrant(job *model.BridgeJob, att
 func (r *Repository) createBridgeJobWithOutbox(job *model.BridgeJob, attempt *model.BridgeJobAttempt, outbox *model.BridgeControlOutbox, eventType string, eventPayload any, grantID string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if grantID != "" {
-			when := job.CreatedAt
-			if when.IsZero() {
-				when = time.Now().UTC()
-			}
+			// Check expiry at the moment the grant is consumed, after all preparation work.
+			// job.CreatedAt may be stale by the time this transaction acquires the row lock.
+			when := time.Now().UTC()
 			res := tx.Model(&model.BridgeSessionGrant{}).
 				Where("id = ? AND revoked_at IS NULL AND expires_at > ? AND used_jobs < max_jobs", grantID, when).
 				Updates(map[string]any{
