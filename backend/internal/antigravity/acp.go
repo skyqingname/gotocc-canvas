@@ -23,7 +23,7 @@ const (
 	acpAuthRequiredCode  = -32000
 	acpMethodNotFound    = -32601
 	acpClientName        = "yingce"
-	acpClientTitle       = "影策"
+	acpClientTitle       = "GO TO CANVAS"
 	acpPermissionReject  = "reject_once"
 	acpPermissionAllow   = "allow_once"
 	acpPermissionCancel  = "cancelled"

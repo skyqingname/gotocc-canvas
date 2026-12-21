@@ -20,8 +20,10 @@ func (gotoccSchemaMigration) TableName() string { return "gotocc_schema_migratio
 // gotoccSchemaMigrations 是自有发行的迁移序列，版本号从 1 递增，只追加不改写。
 var gotoccSchemaMigrations = []migration{
 	{version: 1, name: "sealed_skills", checksum: "sha256:gotocc-sealed-skills-v1-20261215", apply: migrateSealedSkills},
-	{version: 2, name: "user_api_keys", checksum: "sha256:gotocc-user-api-keys-v2-20261215", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.UserAPIKey{}) }},
+	// v2 原为画布旧 CLI API 密钥表；现已由内置本地连接桥接替代，保留记录签名兼容已有数据库。
+	{version: 2, name: "user_api_keys", checksum: "sha256:gotocc-user-api-keys-v2-20261215", apply: func(tx *gorm.DB) error { return nil }},
 	{version: 3, name: "sealed_skill_sessions", checksum: "sha256:gotocc-sealed-skill-sessions-v3-20261216", apply: migrateSealedSkillSessions},
+	{version: 4, name: "media_parse_logs", checksum: "sha256:gotocc-media-parse-logs-v4-20261221", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.MediaParseLog{}) }},
 }
 
 func migrateSealedSkillSessions(tx *gorm.DB) error {

@@ -6,8 +6,9 @@ import { chapters, getWelcomeLook, showcases, welcomeLooks } from "../src/pages/
 const publicFile = (url: string) => resolve(import.meta.dir, "../public", url.replace(/^\//, ""));
 
 describe("welcome story", () => {
-    test("uses Yingce and only the three approved looks", () => {
-        expect(chapters[0].title).toBe("影策");
+    test("uses the configured brand for the opening and only the three approved looks", () => {
+        expect(chapters[0].id).toBe("opening");
+        expect(chapters[0]).not.toHaveProperty("title");
         expect(welcomeLooks.map((look) => look.id)).toEqual(["spring", "charge", "wing-it"]);
         expect(getWelcomeLook("").id).toBe("spring");
         expect(getWelcomeLook("?look=unknown").id).toBe("spring");

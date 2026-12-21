@@ -15,7 +15,7 @@ import (
 const cancelGrace = 10 * time.Second
 
 const (
-	toolPolicy = "You are serving the Yingce canvas. The only tools you may use are the MCP tools of the \"yingce\" server. " +
+	toolPolicy = "You are serving GO TO CANVAS. The only tools you may use are the MCP tools of the \"yingce\" server. " +
 		"Do not read or write files, run commands, browse the web, or ask for permission. When an action is needed, call the matching yingce tool; " +
 		"the canvas executes it and returns the result in the next turn."
 	textPolicy       = "Answer directly using only the input provided. Do not use tools, read or write files, run commands, or ask questions."

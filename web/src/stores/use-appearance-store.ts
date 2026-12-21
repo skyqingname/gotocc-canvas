@@ -3,6 +3,7 @@ import { DEFAULT_CANVAS_APPEARANCE } from "@/lib/canvas/agent-appearance";
 import { DEFAULT_UPDATE_ANNOUNCEMENT, normalizeUpdateAnnouncement } from "@/lib/update-announcement";
 
 import type { PublicAppearance } from "@/services/api/appearance";
+import { DEFAULT_BRAND_NAME } from "@/lib/site-brand";
 import { composeDocumentTitle } from "@/lib/document-title";
 import { applySkinTheme, DEFAULT_CLASSIC_SKIN, normalizeSkinDefinition } from "@/lib/skin-themes";
 import { applyThemeBrandVariables, applyThemePackCanvas } from "@/themes/apply";
@@ -12,8 +13,8 @@ export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     updates: DEFAULT_UPDATE_ANNOUNCEMENT,
     canvas: DEFAULT_CANVAS_APPEARANCE,
     schemaVersion: 10,
-    brandName: "影策",
-    brandSlug: "open-ai-canvas",
+    brandName: DEFAULT_BRAND_NAME,
+    brandSlug: "gotocanvas",
     authHeroTitle: "让一个故事，\n从文字走向银幕。",
     authHeroDescription: "",
     logoUrl: "/logo.svg",
@@ -24,10 +25,10 @@ export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     authVideoAutoplay: true,
     skinId: "classic",
     activeSkin: DEFAULT_CLASSIC_SKIN,
-    seoTitle: "影策",
-    seoDescription: "影策，面向 AI 影视与短剧创作的工作台。",
+    seoTitle: DEFAULT_BRAND_NAME,
+    seoDescription: `${DEFAULT_BRAND_NAME}，面向 AI 影视与短剧创作的工作台。`,
     seoKeywords: "",
-    footerCopyright: `© ${new Date().getFullYear()} 影策. All rights reserved.`,
+    footerCopyright: `© ${new Date().getFullYear()} ${DEFAULT_BRAND_NAME}. All rights reserved.`,
     icpFilingEnabled: false,
     icpFilingNumber: "",
     redeemPurchaseUrl: "",
@@ -63,19 +64,26 @@ useDocumentTitleStore.subscribe(() => {
     document.title = documentTitleFor(useAppearanceStore.getState().appearance);
 });
 
+const LEGACY_BRAND_RE = /影策|影测|\byingce(?:\s+studio)?\b/i;
+
+function sanitizeLegacyBrandCopy(text: string, brand: string) {
+    return text.replace(/影策|影测|\byingce(?:\s+studio)?\b/gi, brand);
+}
+
 export function normalizePublicAppearance(value?: Partial<PublicAppearance> | null): PublicAppearance {
-    const brandName = String(value?.brandName || "").trim();
+    const rawBrandName = String(value?.brandName || "").trim();
+    const brandName = LEGACY_BRAND_RE.test(rawBrandName) ? DEFAULT_PUBLIC_APPEARANCE.brandName : rawBrandName;
     const brandSlug = normalizeBrandSlug(value?.brandSlug);
-    const authHeroTitle = normalizeAppearanceCopy(value?.authHeroTitle, DEFAULT_PUBLIC_APPEARANCE.authHeroTitle);
-    const authHeroDescription = normalizeAppearanceCopy(value?.authHeroDescription, DEFAULT_PUBLIC_APPEARANCE.authHeroDescription, true);
+    const resolvedBrandName = brandName || DEFAULT_PUBLIC_APPEARANCE.brandName;
+    const authHeroTitle = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.authHeroTitle, DEFAULT_PUBLIC_APPEARANCE.authHeroTitle), resolvedBrandName);
+    const authHeroDescription = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.authHeroDescription, DEFAULT_PUBLIC_APPEARANCE.authHeroDescription, true), resolvedBrandName);
     const customVideo = Boolean(value?.authVideoConfigured);
     const logoUrl = safeAppearanceURL(value?.logoUrl, DEFAULT_PUBLIC_APPEARANCE.logoUrl);
     const darkLogoUrl = safeAppearanceURL(value?.darkLogoUrl, logoUrl);
-    const resolvedBrandName = brandName || DEFAULT_PUBLIC_APPEARANCE.brandName;
-    const seoTitle = normalizeAppearanceCopy(value?.seoTitle, resolvedBrandName);
-    const seoDescription = normalizeAppearanceCopy(value?.seoDescription, `${resolvedBrandName}，面向 AI 影视与短剧创作的工作台。`, true);
-    const seoKeywords = normalizeAppearanceCopy(value?.seoKeywords, "", true);
-    const footerCopyright = normalizeAppearanceCopy(value?.footerCopyright, `© ${new Date().getFullYear()} ${resolvedBrandName}. All rights reserved.`);
+    const seoTitle = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.seoTitle, resolvedBrandName), resolvedBrandName);
+    const seoDescription = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.seoDescription, `${resolvedBrandName}，面向 AI 影视与短剧创作的工作台。`, true), resolvedBrandName);
+    const seoKeywords = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.seoKeywords, "", true), resolvedBrandName);
+    const footerCopyright = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.footerCopyright, `© ${new Date().getFullYear()} ${resolvedBrandName}. All rights reserved.`), resolvedBrandName);
     const icpFilingNumber = normalizeAppearanceCopy(value?.icpFilingNumber, "", true);
     const redeemPurchaseUrl = typeof value?.redeemPurchaseUrl === "string" ? safeAppearanceURL(value.redeemPurchaseUrl, "") : "";
     return {
@@ -142,13 +150,19 @@ export function applyAppearanceMetadata(appearance: PublicAppearance, targetDocu
     setMeta(targetDocument, "name", "twitter:description", appearance.seoDescription);
     const mode = targetDocument.documentElement.classList.contains("dark") ? "dark" : "light";
     setMeta(targetDocument, "name", "theme-color", appearance.activeSkin.tokens[mode].canvas);
-    let favicon = targetDocument.querySelector<HTMLLinkElement>('link[rel~="icon"]');
+    const icons = Array.from(targetDocument.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'));
+    let favicon = icons[0];
+    for (const extra of icons.slice(1)) extra.remove();
     if (!favicon) {
         favicon = targetDocument.createElement("link");
         favicon.rel = "icon";
         targetDocument.head.appendChild(favicon);
     }
     favicon.href = appearanceLogoURL(appearance, targetDocument.documentElement.classList.contains("dark") ? "dark" : "light");
+    // 后台配置的 Logo 可能是 PNG / WebP / SVG，服务端写的 type、sizes 不再适用，
+    // 留着会让浏览器按错误的格式声明挑图。图标本身已由服务端按外观渲染。
+    favicon.removeAttribute("type");
+    favicon.removeAttribute("sizes");
 
     const location = targetDocument.defaultView?.location;
     if (location && (location.protocol === "http:" || location.protocol === "https:")) {
@@ -181,7 +195,7 @@ export function appearanceLogoURL(appearance: PublicAppearance, theme: "light" |
 }
 
 export function brandStudioLabel(appearance: PublicAppearance) {
-    if (appearance.brandName === DEFAULT_PUBLIC_APPEARANCE.brandName && appearance.brandSlug === DEFAULT_PUBLIC_APPEARANCE.brandSlug) return "YINGCE STUDIO";
+    if (appearance.brandSlug === DEFAULT_PUBLIC_APPEARANCE.brandSlug) return appearance.brandName;
     return appearance.brandSlug.replace(/-+/g, " ").toLocaleUpperCase();
 }
 
@@ -189,6 +203,7 @@ function normalizeBrandSlug(value: unknown) {
     const candidate = String(value || "")
         .trim()
         .toLocaleLowerCase();
+    if (candidate === "open-ai-canvas" || candidate === "yingce") return DEFAULT_PUBLIC_APPEARANCE.brandSlug;
     return /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(candidate) ? candidate : DEFAULT_PUBLIC_APPEARANCE.brandSlug;
 }
 

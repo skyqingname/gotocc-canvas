@@ -805,6 +805,9 @@ func (c *pluginRuntime) list() []PluginView {
 
 func (item pluginRecord) view() PluginView {
 	view := PluginView{Manifest: pluginManifestView(item.Raw, item.Metadata, item.Source), Source: item.Source, FileName: item.FileName, Package: protocol.PluginPackageFormat, SHA256: item.SHA256, InstalledAt: item.InstalledAt, UpdatedAt: item.UpdatedAt, Status: item.Status, Error: item.Error}
+	if strings.HasSuffix(strings.ToLower(view.FileName), ".yingce-plugin") {
+		view.FileName = item.Metadata.ID + ".zip"
+	}
 	if item.PackagePath != "" && len(view.Manifest.Contributes.Providers) > 0 {
 		view.Releases = append([]requestPackageVersion{{Version: item.Metadata.Version, SHA256: item.SHA256}}, item.History...)
 	}
@@ -859,7 +862,7 @@ func (c *pluginRuntime) install(data []byte, fileName string, checks ...func(pro
 
 func (c *pluginRuntime) installLocked(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
 	if len(data) == 0 {
-		return pluginInstallResult{}, BadAuthRequest("上传的插件包为空，请选择完整的 .yingce-plugin 文件。")
+		return pluginInstallResult{}, BadAuthRequest("上传的插件包为空，请选择完整的 ZIP 插件包。")
 	}
 	if len(data) > protocol.PluginPackageMaxBytes {
 		return pluginInstallResult{}, BadAuthRequest("上传的插件包超过大小限制。")
@@ -867,9 +870,9 @@ func (c *pluginRuntime) installLocked(data []byte, fileName string, checks ...fu
 	pkg, err := protocol.ParsePluginPackage(data)
 	if err != nil {
 		if errors.Is(err, zip.ErrFormat) || errors.Is(err, zip.ErrChecksum) || errors.Is(err, zip.ErrAlgorithm) {
-			return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "无法读取插件 ZIP 包，请重新选择完整的 .yingce-plugin 文件。", err)
+			return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "无法读取插件 ZIP 包，请重新选择完整的 ZIP 插件包。", err)
 		}
-		return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "插件包校验失败，请检查根目录的 manifest.json 和所需文件。若使用 videoReferences，请确认当前影策后端支持该参考图布局。", err)
+		return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "插件包校验失败，请检查根目录的 manifest.json 和所需文件。若使用 videoReferences，请确认当前后端支持该参考图布局。", err)
 	}
 	manifest := pkg.Manifest
 	if strings.HasPrefix(strings.TrimSpace(manifest.Runtime.Backend), "host:") {
@@ -983,7 +986,7 @@ func checkBuiltInPluginReplacement(source string, previousRaw []byte, next proto
 			return nil
 		}
 	}
-	return NewAppError(CodeConflict, "内置插件不能通过上传覆盖，请随影策版本更新。")
+	return NewAppError(CodeConflict, "内置插件不能通过上传覆盖，请随平台版本更新。")
 }
 
 func (c *pluginRuntime) setEnabled(id string, enabled bool) (PluginView, error) {
@@ -1052,7 +1055,7 @@ func pluginManifestView(raw []byte, metadata protocol.Metadata, source string) P
 	}
 	return PluginManifestView{
 		ID: metadata.ID, Name: metadata.Name, Version: metadata.Version, APIVersion: manifest.APIVersion, Entry: manifest.Entry, Surfaces: manifest.Surfaces,
-		Description: metadata.Description, Documentation: metadata.Documentation, Author: metadata.Vendor,
+		Description: pluginDisplayCopy(metadata.Description), Documentation: pluginDisplayCopy(metadata.Documentation), Author: pluginDisplayCopy(metadata.Vendor),
 		Permissions: permissions, Trusted: isBuiltInPluginSource(source), Runtime: manifest.Runtime,
 		Configuration: manifest.Configuration, Contributes: manifest.Contributes, UpstreamKind: upstreamKind,
 	}

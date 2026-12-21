@@ -351,10 +351,6 @@ func taskForOutput(task model.Task) *model.Task {
 }
 
 func publicTaskInputJSON(raw string) string {
-	return compactTaskInputJSON(raw, false)
-}
-
-func compactTaskInputJSON(raw string, keepOpenHistory bool) string {
 	if strings.TrimSpace(raw) == "" {
 		return ""
 	}
@@ -371,22 +367,6 @@ func compactTaskInputJSON(raw string, keepOpenHistory bool) string {
 	}
 	if len(public) == 0 {
 		return ""
-	}
-	// 开放接口续聊需要用户和助手的原始问答，只保留在所属用户的任务存储中。
-	// 保留字段采用白名单，决策、模型配置和私有系统消息不进入历史。
-	if metadata, _ := input["metadata"].(map[string]any); keepOpenHistory && metadataString(metadata, "source") == "cli" && stringValue(input[sealedSkillInputKey]) != "" {
-		messages, _ := input["textHistory"].([]any)
-		var history []OpenTextMessage
-		for _, rawMessage := range messages {
-			message, _ := rawMessage.(map[string]any)
-			role := strings.ToLower(stringValue(message["role"]))
-			if content, ok := message["content"].(string); ok && (role == "user" || role == "assistant") {
-				history = append(history, OpenTextMessage{Role: role, Content: content})
-			}
-		}
-		if len(history) > 0 {
-			public["textHistory"] = history
-		}
 	}
 	if workbench := publicWorkbenchInput(input); workbench != nil {
 		public["workbench"] = workbench

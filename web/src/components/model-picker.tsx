@@ -42,6 +42,8 @@ type ModelPickerProps = {
     /** 将型号与渠道拆开显示，供调用方按可用空间收纳。 */
     adaptiveTrigger?: boolean;
     /** 仅视频节点使用：插件声明支持 videoDrafts 时的样片→成片模式。 */
+    /** 节点面板内使用：菜单固定向下展开，不翻转/移位，可超出屏幕。 */
+    fixedPlacement?: boolean;
     videoDraftMode?: boolean;
     onVideoDraftModeChange?: (enabled: boolean) => void;
 };
@@ -69,6 +71,7 @@ export function ModelPicker({
     catalogSource = "session",
     modelDisabledReason,
     adaptiveTrigger = false,
+    fixedPlacement = false,
     videoDraftMode = false,
     onVideoDraftModeChange,
 }: ModelPickerProps) {
@@ -434,7 +437,8 @@ export function ModelPicker({
                 onOpenChange={setPickerOpen}
                 trigger="click"
                 placement="bottomLeft"
-                align={{ overflow: { adjustY: true, shiftX: true } }}
+                autoAdjustOverflow={!fixedPlacement}
+                align={{ overflow: fixedPlacement ? { adjustX: false, adjustY: false, shiftX: false, shiftY: false } : { adjustY: true, shiftX: true } }}
                 arrow={false}
                 motion={{ motionName: "" }}
                 destroyOnHidden
@@ -726,7 +730,15 @@ function tierDurationLabel(seconds: number) {
 
 function tierSpecificationLabel(tier: NonNullable<NonNullable<AiConfig["channels"][number]["modelCosts"]>[number]["logicalPriceTiers"]>[number]) {
     const selector = tier.selector || {};
-    const operationLabels: Record<string, string> = { text_to_image: "文生图", image_to_image: "图生图", text_to_video: "文生视频", image_to_video: "图生视频", video_to_video: "视频生视频" };
+    const operationLabels: Record<string, string> = {
+        text_to_image: "文生图",
+        image_to_image: "图生图",
+        layered_generation: "分层生成",
+        layer_decomposition: "拆分已有图",
+        text_to_video: "文生视频",
+        image_to_video: "图生视频",
+        video_to_video: "视频生视频",
+    };
     const operation = selector.operation && selector.operation !== "*" ? operationLabels[selector.operation] || selector.operation : "";
     const details = [
         operation,

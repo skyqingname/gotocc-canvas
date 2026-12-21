@@ -147,7 +147,10 @@ func (s *Service) EmailEnabled() (bool, error) {
 	return value.Enabled && value.Host != "" && value.Port > 0 && value.FromEmail != "", nil
 }
 
-func (s *Service) SendRegistrationEmailCode(rawEmail string) error {
+func (s *Service) SendRegistrationEmailCode(req EmailCodeRequest) error {
+	if err := s.VerifyCaptcha(req.Context, req.CaptchaProof, req.RemoteIP); err != nil {
+		return err
+	}
 	p, err := s.verificationPolicy()
 	if err != nil {
 		return err
@@ -155,7 +158,7 @@ func (s *Service) SendRegistrationEmailCode(rawEmail string) error {
 	if !p.allows("register", "email") {
 		return kernel.Forbidden("邮箱单独验证注册未开启")
 	}
-	email := NormalizeEmail(rawEmail)
+	email := NormalizeEmail(req.Email)
 	if err := ValidateEmail(email); err != nil {
 		return err
 	}
@@ -343,7 +346,7 @@ func normalizeEmailSetting(value EmailSettingValue) EmailSettingValue {
 }
 
 func (s *Service) publicEmailSetting(setting *model.SystemSetting, value EmailSettingValue) *PublicEmailSetting {
-	inherited := value.FromName == "" || value.FromName == DefaultBrandName
+	inherited := usesSiteSenderName(value.FromName)
 	value = resolveEmailSender(value, s.host.BrandName())
 	result := &PublicEmailSetting{
 		Enabled: value.Enabled, Host: value.Host, Port: value.Port, Username: value.Username, Encryption: value.Encryption,
@@ -427,8 +430,12 @@ func validateRegistrationEmailDomain(email string, allowedDomains []string) erro
 	return kernel.BadAuthRequest("该邮箱域名不在管理员设置的白名单内")
 }
 
+func usesSiteSenderName(name string) bool {
+	return name == "" || name == DefaultBrandName || IsLegacyBrand(name)
+}
+
 func resolveEmailSender(value EmailSettingValue, brandName string) EmailSettingValue {
-	if value.FromName == "" || value.FromName == DefaultBrandName {
+	if usesSiteSenderName(value.FromName) {
 		value.FromName = brandName
 	}
 	return value

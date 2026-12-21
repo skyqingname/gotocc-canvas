@@ -32,10 +32,11 @@ export function ReferenceToolsPopover({
             open={open}
             onOpenChange={setOpen}
             trigger="click"
-            placement="topRight"
+            placement="bottomRight"
+            autoAdjustOverflow={false}
             rootClassName="canvas-reference-tools-popover"
             arrow={false}
-            align={{ offset: [0, -8] }}
+            align={{ offset: [0, 8], overflow: { adjustX: false, adjustY: false, shiftX: false, shiftY: false } }}
             styles={{ root: { width: "min(280px, calc(100vw - 24px))" }, container: { width: "100%" }, content: { width: "100%", padding: 12 } }}
             content={
                 <div className="space-y-2">
@@ -79,11 +80,6 @@ export function ReferenceToolsPopover({
             </button>
         </Popover>
     );
-}
-
-export function referenceShelfHeading(references: CanvasResourceReference[]) {
-    const label = references.every((reference) => reference.kind === "image" || reference.kind === "character") ? "参考图" : "参考素材";
-    return `${label} · ${references.length}`;
 }
 
 export function ConnectedReferenceShelf({

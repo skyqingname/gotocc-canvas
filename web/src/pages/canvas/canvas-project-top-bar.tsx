@@ -49,6 +49,7 @@ type CanvasTopBarProps = Pick<CanvasProjectHeadingProps, "view" | "onViewChange"
     onImportLibTV: () => void;
     onImportTapNow: () => void;
     onImportJimeng: () => void;
+    onImportCanvas?: () => void;
     onShare?: () => void;
     shortcutRequestNonce: number;
     onEnterFocusMode: () => void;
@@ -126,6 +127,12 @@ export function CanvasProjectHeading({
                 </Dropdown>
             </CanvasTopBarTooltip>
 
+            <CanvasTopBarTooltip label="返回主页">
+                <Link to={workspacePath("/")} className="canvas-topbar-action grid size-9 shrink-0 place-items-center rounded-full" style={{ color: theme.node.text }} aria-label="返回主页">
+                    <Home className="size-5" />
+                </Link>
+            </CanvasTopBarTooltip>
+
             <div ref={titleRef} className="canvas-topbar-title-block flex min-w-0 flex-auto flex-col items-start overflow-hidden">
                 {isTitleEditing ? (
                     <input
@@ -184,7 +191,7 @@ export function CanvasProjectHeading({
     );
 }
 
-export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch, onImportLibTV, onImportTapNow, onImportJimeng, onShare, shortcutRequestNonce, onEnterFocusMode, shortDramaGuide }: CanvasTopBarProps) {
+export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch, onImportLibTV, onImportTapNow, onImportJimeng, onImportCanvas, onShare, shortcutRequestNonce, onEnterFocusMode, shortDramaGuide }: CanvasTopBarProps) {
     const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
     const dockStyle = canvasDockStyle(theme, theme.node.text);
     const user = useUserStore((state) => state.user);
@@ -221,6 +228,7 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                                         ...(onShare ? [{ key: "share", icon: <Share2 className="size-4" />, label: "分享画布", onClick: onShare }] : []),
                                         ...(shortDramaGuide ? [{ key: "guide", icon: <Clapperboard className="size-4" />, label: shortDramaGuide.collapsed ? "展开短剧流程" : "收起短剧流程", onClick: shortDramaGuide.onToggle }] : []),
                                         { type: "divider" },
+                                        ...(onImportCanvas ? [{ key: "canvas-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportCanvas }] : []),
                                         { key: "libtv", icon: <CopyPlus className="size-4" />, label: "导入 LibTV 画布", onClick: onImportLibTV },
                                         { key: "tapnow", icon: <CloudDownload className="size-4" />, label: "导入 TapNow 画布", onClick: onImportTapNow },
                                         { key: "jimeng", icon: <ImagePlus className="size-4" />, label: "导入即梦画布", onClick: onImportJimeng },
@@ -252,6 +260,7 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                                     onOpenChange={setImportMenuOpen}
                                     menu={{
                                         items: [
+                                            ...(onImportCanvas ? [{ key: "canvas-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportCanvas }] : []),
                                             { key: "libtv", icon: <CopyPlus className="size-4" />, label: "导入 LibTV 画布", onClick: onImportLibTV },
                                             { key: "tapnow", icon: <CloudDownload className="size-4" />, label: "导入 TapNow 画布", onClick: onImportTapNow },
                                             { key: "jimeng", icon: <ImagePlus className="size-4" />, label: "导入即梦画布", onClick: onImportJimeng },
@@ -330,7 +339,7 @@ function CanvasViewSwitch({ view, onChange, dockStyle, theme }: { view: CanvasPr
         "--view-switch-active-fg": theme.canvas.background,
     } as CSSProperties;
     return (
-        <div role="group" aria-label="画布视图" className="canvas-topbar-cluster canvas-topbar-view-switch pointer-events-auto col-start-2 row-start-1 hidden items-center justify-self-center xl:flex" style={style}>
+        <div role="group" aria-label="画布视图" data-view={view} className="canvas-topbar-cluster canvas-topbar-view-switch pointer-events-auto col-start-2 row-start-1 hidden items-center justify-self-center xl:flex" style={style}>
             {items.map((item) => (
                 <CanvasTopBarTooltip key={item.value} label={view === item.value ? `当前：${item.label}视图` : `切换到${item.label}视图`}>
                     {/* 未分层的 `button { color: inherit }` 会压过 @layer 里的颜色规则，颜色走行内变量，由样式表按状态切换。 */}

@@ -162,8 +162,8 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		if fileName == "" {
-			fileName = c.Param("id") + ".yingce-plugin"
+		if fileName == "" || strings.HasSuffix(strings.ToLower(fileName), ".yingce-plugin") {
+			fileName = c.Param("id") + ".zip"
 		}
 		c.Header("Cache-Control", "private, no-store")
 		c.Header("Content-Disposition", "attachment; filename=\""+strings.ReplaceAll(fileName, "\"", "")+"\"")

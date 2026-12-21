@@ -273,7 +273,8 @@ body:has(.welcome-page) {
     visibility: visible;
 }
 .welcome-chapter h1 {
-    font-size: var(--welcome-display);
+    font-size: min(var(--welcome-display), 10vw);
+    overflow-wrap: anywhere;
     font-weight: 400;
     line-height: 1.12;
     margin-bottom: 24px;

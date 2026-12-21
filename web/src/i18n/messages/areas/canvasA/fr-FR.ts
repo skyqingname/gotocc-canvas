@@ -30,6 +30,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         label: "Paramètres audio",
     },
     connections: {
+        cut: "Déconnecter",
         clippedHint: "{{label}} (hors de la zone de défilement du tableau)",
         scrollToView: "{{label}} · Faites défiler pour voir",
     },
@@ -661,7 +662,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         allLoaded: "Tout est chargé",
         pinLimit: "{{limit}} épinglées maximum",
         other: "Autre",
-        defaultAuthor: "Créateur Yingce",
+        defaultAuthor: "Créateur",
         pinnedHere: "Épinglée à cette conversation",
         pinLimitTitle: "Chaque conversation peut épingler au maximum {{limit}} compétences",
         pinHint: "Une fois épinglée, elle est utilisée en priorité dans cette conversation ; sinon, l'Agent la trouve automatiquement selon la tâche",

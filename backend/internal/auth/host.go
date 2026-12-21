@@ -11,7 +11,12 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-const DefaultBrandName = "影策"
+const DefaultBrandName = "GO TO CANVAS"
+
+func IsLegacyBrand(name string) bool {
+	name = strings.TrimSpace(name)
+	return name == "影策" || name == "影测" || strings.EqualFold(name, "Yingce") || strings.EqualFold(name, "Yingce Studio")
+}
 
 // Host 由组合根注入，避免 auth → service 回环。
 type Host interface {
@@ -54,6 +59,7 @@ type Service struct {
 	host                Host
 	mailSender          func(EmailSettingValue, string, string, string) error
 	turnstileHTTPClient *http.Client
+	geetestHTTPClient   *http.Client
 	emailCodeMu         sync.Mutex
 	registrationMu      sync.Mutex
 	libtvMu             sync.Mutex
@@ -69,6 +75,12 @@ func (s *Service) SetTurnstileHTTPClient(client *http.Client) {
 		return
 	}
 	s.turnstileHTTPClient = client
+}
+
+func (s *Service) SetGeetestHTTPClient(client *http.Client) {
+	if s != nil {
+		s.geetestHTTPClient = client
+	}
 }
 
 type SMSDelivery interface {

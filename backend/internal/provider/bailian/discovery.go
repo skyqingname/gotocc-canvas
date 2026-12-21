@@ -42,7 +42,7 @@ func (d *Discovery) GetMetadata() provider.ProviderMetadata {
 		Name:             "bailian",
 		Version:          "1.0.0",
 		Description:      "Alibaba Cloud Bailian (DashScope) extended model discovery",
-		Author:           "yingce",
+		Author:           "平台内置",
 		SupportedRegions: []string{"cn-beijing", "ap-southeast-1", "us-east-1"},
 	}
 }

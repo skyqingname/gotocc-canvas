@@ -209,7 +209,7 @@ export async function renderEpisodeCut(cut: EpisodeCut, key: string, ratio: stri
             mergedParts.push({ file: outputFile, duration });
             pendingParts.length = 0;
         };
-        const label = { Label: "", ContentProducer: "", ProduceID: "", ReservedCode1: "", ContentPropagator: "yingce", PropagateID: crypto.randomUUID(), ReservedCode2: "" };
+        const label = { Label: "", ContentProducer: "", ProduceID: "", ReservedCode1: "", ContentPropagator: "GO TO CANVAS", PropagateID: crypto.randomUUID(), ReservedCode2: "" };
         let source: { asset: CutAsset; hasAudio: boolean } | undefined;
         for (const [index, { clip, start, end }] of layout.entries()) {
             signal.throwIfAborted();

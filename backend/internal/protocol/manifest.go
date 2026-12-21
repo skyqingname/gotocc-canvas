@@ -286,7 +286,7 @@ func ValidateManifest(manifest Manifest) error {
 		}
 		seenSMS[provider.ID] = true
 	}
-	if version := strings.TrimSpace(manifest.APIVersion); version != "yingce.plugin/v1" && version != "yingce.plugin/v2" {
+	if version := strings.TrimSpace(manifest.APIVersion); version != "gotocanvas.plugin/v1" && version != "yingce.plugin/v1" && version != "yingce.plugin/v2" {
 		return fmt.Errorf("unsupported protocol manifest apiVersion %q", manifest.APIVersion)
 	}
 	if strings.TrimSpace(manifest.Metadata.ID) == "" || strings.TrimSpace(manifest.Metadata.Version) == "" {
