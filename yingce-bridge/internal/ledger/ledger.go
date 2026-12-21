@@ -235,6 +235,11 @@ func (l *Ledger) RecordInboxMessage(messageID string) (bool, error) {
 	return n > 0, nil
 }
 
+func (l *Ledger) DeleteInboxMessage(messageID string) error {
+	_, err := l.db.Exec(`DELETE FROM control_inbox WHERE message_id = ?`, messageID)
+	return err
+}
+
 func (l *Ledger) SaveAttempt(rec AttemptRecord) error {
 	var exp sql.NullInt64
 	if rec.ElevationExpiresAt != nil {

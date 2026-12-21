@@ -210,17 +210,29 @@ func (g *Gate) HandleOffer(env protocol.Envelope) error {
 	if !inserted {
 		return nil
 	}
+	discardInbox := func() {
+		_ = g.ledger.DeleteInboxMessage(env.MessageID)
+	}
 	grant, err := g.ledger.LoadGrant()
 	if err != nil {
+		discardInbox()
 		return err
 	}
 	reason, detail := g.evaluateEnvelope(grant, offer)
 	if reason != "" {
 		g.Log("warn", "elevation", offer.JobID, offer.AttemptID, offer.Command, "任务超出当前信任范围，等待你在本机确认："+detail)
-		return g.queueElevation(offer, grant, reason, detail)
+		if err := g.queueElevation(offer, grant, reason, detail); err != nil {
+			discardInbox()
+			return err
+		}
+		return nil
 	}
 	g.Log("info", "job", offer.JobID, offer.AttemptID, offer.Command, "收到来自在线影策的任务，正在校验本地策略")
-	return g.prepareAttempt(offer, grant.GrantRevision)
+	if err := g.prepareAttempt(offer, grant.GrantRevision); err != nil {
+		discardInbox()
+		return err
+	}
+	return nil
 }
 
 func (g *Gate) evaluateEnvelope(grant ledger.LocalTrustProfile, offer protocol.JobOfferPayload) (string, string) {

@@ -12,6 +12,7 @@ import (
 	"yingce/backend/internal/bridge"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
 
 type BridgeDeviceView struct {
@@ -300,6 +301,7 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 	now := time.Now().UTC()
 	jobID := "brj_" + newID()
 	attemptID := "bra_" + newID()
+	sessionGrantID := ""
 
 	var inputRefs []bridge.ArtifactRef
 	for _, artID := range req.InputArtifactIDs {
@@ -317,13 +319,14 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 		if dev.RolesJSON != "" {
 			_ = json.Unmarshal([]byte(dev.RolesJSON), &deviceRoles)
 		}
-		grant, grantErr := s.MatchAndConsumeBridgeSessionGrant(userID, strings.TrimSpace(req.ProjectID), strings.TrimSpace(req.CanvasID), dev.ID, deviceRoles, cmd)
+		grant, grantErr := s.MatchBridgeSessionGrant(userID, strings.TrimSpace(req.ProjectID), strings.TrimSpace(req.CanvasID), dev.ID, deviceRoles, cmd)
 		if grantErr != nil {
 			return nil, grantErr
 		}
 		if grant == nil {
 			return nil, kernel.Forbidden("未找到匹配的会话批授权")
 		}
+		sessionGrantID = grant.ID
 	}
 	var uploadTargets []bridge.ArtifactRef
 	if outName := strings.TrimSpace(req.OutputFilename); outName != "" && strings.TrimSpace(req.PublicOrigin) != "" {
@@ -429,13 +432,23 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
-	if err := s.repo.CreateBridgeJobWithOutbox(job, attempt, outbox, eventType, map[string]any{
+	eventPayload := map[string]any{
 		"deviceId": dev.ID,
 		"command":  cmd,
 		"summary":  summary,
 		"queued":   phase == bridge.PhaseQueued,
-	}); err != nil {
-		return nil, err
+	}
+	var createErr error
+	if sessionGrantID != "" {
+		createErr = s.repo.CreateBridgeJobWithOutboxAndGrant(job, attempt, outbox, eventType, eventPayload, sessionGrantID)
+	} else {
+		createErr = s.repo.CreateBridgeJobWithOutbox(job, attempt, outbox, eventType, eventPayload)
+	}
+	if errors.Is(createErr, repository.ErrBridgeSessionGrantUnavailable) {
+		return nil, kernel.Forbidden("会话批授权已用尽或已失效")
+	}
+	if createErr != nil {
+		return nil, createErr
 	}
 	if outbox != nil {
 		s.bridgeHub().NotifyOutbox(context.Background(), dev.ID)
@@ -1084,9 +1097,11 @@ func (s *Service) handleBridgeJobProgress(sess *BridgeSession, p bridge.JobProgr
 }
 
 func (s *Service) handleBridgeJobReceipt(sess *BridgeSession, p bridge.JobReceiptPayload, now time.Time) error {
-	if p.ReceiptDigest == "" {
-		p.ReceiptDigest = bridge.ComputeReceiptDigest(p)
+	expectedDigest := bridge.ComputeReceiptDigest(p)
+	if p.ReceiptDigest != "" && p.ReceiptDigest != expectedDigest {
+		return errors.New("receipt digest mismatch")
 	}
+	p.ReceiptDigest = expectedDigest
 	tail, truncated := bridge.TruncateUTF8Tail(p.OutputTail, bridge.MaxOutputTailBytes)
 	truncated = truncated || p.Truncated
 	outcome := p.Outcome

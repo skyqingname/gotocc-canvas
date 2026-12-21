@@ -1,11 +1,14 @@
 package repository
 
 import (
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
 	"yingce/backend/internal/model"
 )
+
+var ErrBridgeSessionGrantUnavailable = errors.New("bridge session grant unavailable")
 
 func (r *Repository) CreateBridgeArtifact(row *model.BridgeArtifact) error {
 	return r.db.Create(row).Error

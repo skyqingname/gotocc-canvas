@@ -148,7 +148,7 @@ func (s *Service) RevokeBridgeSessionGrant(userID, grantID string) error {
 	})
 }
 
-func (s *Service) MatchAndConsumeBridgeSessionGrant(userID, projectID, canvasID, deviceID string, deviceRoles []string, command string) (*model.BridgeSessionGrant, error) {
+func (s *Service) MatchBridgeSessionGrant(userID, projectID, canvasID, deviceID string, deviceRoles []string, command string) (*model.BridgeSessionGrant, error) {
 	now := time.Now().UTC()
 	rows, err := s.repo.ActiveBridgeSessionGrantsForUser(userID, now)
 	if err != nil {
@@ -184,13 +184,19 @@ func (s *Service) MatchAndConsumeBridgeSessionGrant(userID, projectID, canvasID,
 				continue
 			}
 		}
-		ok, err := s.repo.ConsumeBridgeSessionGrant(g.ID, now)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			return g, nil
-		}
+		return g, nil
 	}
 	return nil, nil
+}
+
+func (s *Service) MatchAndConsumeBridgeSessionGrant(userID, projectID, canvasID, deviceID string, deviceRoles []string, command string) (*model.BridgeSessionGrant, error) {
+	grant, err := s.MatchBridgeSessionGrant(userID, projectID, canvasID, deviceID, deviceRoles, command)
+	if err != nil || grant == nil {
+		return grant, err
+	}
+	ok, err := s.repo.ConsumeBridgeSessionGrant(grant.ID, time.Now().UTC())
+	if err != nil || !ok {
+		return nil, err
+	}
+	return grant, nil
 }

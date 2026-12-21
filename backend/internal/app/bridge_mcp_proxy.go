@@ -205,6 +205,9 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 			applied++
 		case "delete_node":
 			targetID := strings.TrimSpace(stringValue(op["nodeId"]))
+			if targetID == "" {
+				return nil, kernel.BadAuthRequest("delete_node 必须提供 nodeId")
+			}
 			filtered := nodes[:0]
 			for _, n := range nodes {
 				if stringValue(n["id"]) != targetID {
@@ -212,6 +215,27 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 				}
 			}
 			nodes = filtered
+			filteredConns := conns[:0]
+			for _, conn := range conns {
+				fromID := stringValue(conn["fromNodeId"])
+				if fromID == "" {
+					fromID = stringValue(conn["from"])
+				}
+				if fromID == "" {
+					fromID = stringValue(conn["source"])
+				}
+				toID := stringValue(conn["toNodeId"])
+				if toID == "" {
+					toID = stringValue(conn["to"])
+				}
+				if toID == "" {
+					toID = stringValue(conn["target"])
+				}
+				if fromID != targetID && toID != targetID {
+					filteredConns = append(filteredConns, conn)
+				}
+			}
+			conns = filteredConns
 			applied++
 		default:
 			return nil, kernel.BadAuthRequest("不支持的画布操作类型: " + opType)
@@ -220,7 +244,7 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 	payload["id"] = row.ID
 	payload["nodes"] = nodes
 	payload["connections"] = conns
-	payload["expectedRevision"] = row.Revision
+	payload["revision"] = row.Revision
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
