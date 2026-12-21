@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"yingce/backend/internal/bridge"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
@@ -281,7 +282,7 @@ func (s *Service) DecideBridgePairing(userID, rawUserCode, decision, deviceName 
 	var reboundDeviceID string
 	err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var session model.BridgePairingSession
-		if err := tx.First(&session, "user_code_hash = ?", bridge.HashToken(code)).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&session, "user_code_hash = ?", bridge.HashToken(code)).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return kernel.NotFound("配对请求不存在或已失效")
 			}
@@ -305,7 +306,7 @@ func (s *Service) DecideBridgePairing(userID, rawUserCode, decision, deviceName 
 		}
 		finalName := sanitizeBridgeText(deviceName, 120, session.DeviceName)
 		var existing model.BridgeDevice
-		findErr := tx.First(&existing, "user_id = ? AND device_instance_id = ?", userID, session.DeviceInstanceID).Error
+		findErr := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&existing, "user_id = ? AND device_instance_id = ?", userID, session.DeviceInstanceID).Error
 		switch {
 		case findErr == nil:
 			if existing.PublicKey != session.PublicKey {
@@ -404,12 +405,13 @@ func (s *Service) ExchangeBridgeDeviceToken(req BridgeTokenExchangeRequest) (*Br
 	var resp *BridgeTokenResponse
 	err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var session model.BridgePairingSession
-		if err := tx.First(&session, "device_code_hash = ?", bridge.HashToken(req.DeviceCode)).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&session, "device_code_hash = ?", bridge.HashToken(req.DeviceCode)).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return kernel.NotFound("配对会话不存在")
 			}
 			return err
 		}
+		now = time.Now().UTC()
 		if session.PublicKey != strings.TrimSpace(req.PublicKey) {
 			return kernel.Unauthorized("设备公钥与配对请求不一致")
 		}
@@ -501,10 +503,11 @@ func (s *Service) RefreshBridgeDeviceToken(req BridgeTokenRefreshRequest) (*Brid
 	var authErr error
 	err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var dev model.BridgeDevice
-		if err := tx.First(&dev, "id = ?", strings.TrimSpace(req.DeviceID)).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&dev, "id = ?", strings.TrimSpace(req.DeviceID)).Error; err != nil {
 			authErr = kernel.Unauthorized("设备凭证无效")
 			return nil
 		}
+		now = time.Now().UTC()
 		if dev.Status != bridge.DeviceStatusActive {
 			authErr = kernel.Unauthorized("设备已被撤销，请重新绑定")
 			return nil

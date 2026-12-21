@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"yingce/backend/internal/bridge"
 	"yingce/backend/internal/model"
 )
 
@@ -201,9 +202,39 @@ func (r *Repository) CreateBridgeJobWithOutboxAndGrant(job *model.BridgeJob, att
 
 func (r *Repository) createBridgeJobWithOutbox(job *model.BridgeJob, attempt *model.BridgeJobAttempt, outbox *model.BridgeControlOutbox, eventType string, eventPayload any, grantID string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		var dev model.BridgeDevice
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&dev, "id = ?", job.DeviceID).Error; err != nil {
+			return err
+		}
+		if outbox != nil {
+			maxConc := dev.MaxConcurrency
+			if maxConc <= 0 {
+				maxConc = 2
+			}
+			var activeCount int64
+			if err := tx.Model(&model.BridgeJob{}).
+				Where("device_id = ? AND execution_phase IN ?", job.DeviceID, []string{
+					bridge.PhaseOffered, bridge.PhasePrepared, bridge.PhaseAwaitingLocalElevation, bridge.PhaseStartAuthorized,
+					bridge.PhaseStarting, bridge.PhaseSubmitted, bridge.PhaseRunning,
+				}).Count(&activeCount).Error; err != nil {
+				return err
+			}
+			if activeCount >= int64(maxConc) {
+				job.ExecutionPhase = bridge.PhaseQueued
+				attempt.ExecutionPhase = bridge.PhaseQueued
+				outbox = nil
+				eventType = "job_queued"
+				if payload, ok := eventPayload.(map[string]any); ok {
+					payload["queued"] = true
+				}
+			} else {
+				job.ExecutionPhase = bridge.PhaseOffered
+				attempt.ExecutionPhase = bridge.PhaseOffered
+			}
+		}
 		if grantID != "" {
-			// Lock the grant row first, then evaluate expiry so a lock wait cannot
-			// consume a grant that expired while this transaction was blocked.
+			// Evaluate expiry after locking the grant so a lock wait cannot consume
+			// a grant that expired while this transaction was blocked.
 			var grant model.BridgeSessionGrant
 			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&grant, "id = ?", grantID).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {

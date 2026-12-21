@@ -368,28 +368,17 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 	if err != nil {
 		return nil, err
 	}
-	maxConc := dev.MaxConcurrency
-	if maxConc <= 0 {
-		maxConc = 2
-	}
-	activeCount, _ := s.repo.CountActiveBridgeJobsForDevice(dev.ID)
 	phase := bridge.PhaseOffered
-	var outbox *model.BridgeControlOutbox
-	eventType := "job_offered"
-	if activeCount >= int64(maxConc) {
-		phase = bridge.PhaseQueued
-		eventType = "job_queued"
-	} else {
-		outbox = &model.BridgeControlOutbox{
-			ID:          newID(),
-			DeviceID:    dev.ID,
-			JobID:       jobID,
-			AttemptID:   attemptID,
-			MessageType: bridge.MsgJobOffer,
-			PayloadJSON: string(offerPayload),
-			CreatedAt:   now,
-		}
+	outbox := &model.BridgeControlOutbox{
+		ID:          newID(),
+		DeviceID:    dev.ID,
+		JobID:       jobID,
+		AttemptID:   attemptID,
+		MessageType: bridge.MsgJobOffer,
+		PayloadJSON: string(offerPayload),
+		CreatedAt:   now,
 	}
+	eventType := "job_offered"
 	job := &model.BridgeJob{
 		ID:                 jobID,
 		UserID:             userID,
@@ -451,7 +440,7 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 	if createErr != nil {
 		return nil, createErr
 	}
-	if outbox != nil {
+	if outbox != nil && job.ExecutionPhase == bridge.PhaseOffered {
 		s.bridgeHub().NotifyOutbox(context.Background(), dev.ID)
 	}
 	view := s.buildBridgeJobView(job)
@@ -532,6 +521,28 @@ func (s *Service) drainBridgeQueuedJobsForDevice(deviceID string) {
 			UploadTargets:      uploadTargets,
 		})
 		err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
+			var lockedDev model.BridgeDevice
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&lockedDev, "id = ?", deviceID).Error; err != nil {
+				return err
+			}
+			if lockedDev.Status != bridge.DeviceStatusActive || lockedDev.Paused {
+				return nil
+			}
+			lockedMaxConc := lockedDev.MaxConcurrency
+			if lockedMaxConc <= 0 {
+				lockedMaxConc = 2
+			}
+			var lockedActiveCount int64
+			if err := tx.Model(&model.BridgeJob{}).
+				Where("device_id = ? AND execution_phase IN ?", deviceID, []string{
+					bridge.PhaseOffered, bridge.PhasePrepared, bridge.PhaseAwaitingLocalElevation, bridge.PhaseStartAuthorized,
+					bridge.PhaseStarting, bridge.PhaseSubmitted, bridge.PhaseRunning,
+				}).Count(&lockedActiveCount).Error; err != nil {
+				return err
+			}
+			if lockedActiveCount >= int64(lockedMaxConc) {
+				return nil
+			}
 			updates := map[string]any{"execution_phase": bridge.PhaseOffered, "updated_at": now}
 			if pendingUploadTargetsJSON != "" {
 				updates["pending_uploads_json"] = pendingUploadTargetsJSON
@@ -707,7 +718,7 @@ func (s *Service) CancelBridgeJob(userID, jobID, reason string) (*BridgeJobView,
 	var notifyDevice string
 	err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var job model.BridgeJob
-		if err := tx.First(&job, "id = ? AND user_id = ?", jobID, userID).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ? AND user_id = ?", jobID, userID).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return kernel.NotFound("任务不存在")
 			}
@@ -1005,7 +1016,7 @@ func (s *Service) handleBridgeJobPrepared(sess *BridgeSession, p bridge.JobPrepa
 func (s *Service) handleBridgeJobElevation(sess *BridgeSession, p bridge.JobElevationRequiredPayload, now time.Time) error {
 	return s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var job model.BridgeJob
-		if err := tx.First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
 		_ = tx.Model(&model.BridgeControlOutbox{}).
@@ -1043,7 +1054,7 @@ func (s *Service) handleBridgeJobElevation(sess *BridgeSession, p bridge.JobElev
 func (s *Service) handleBridgeJobRejected(sess *BridgeSession, p bridge.JobRejectedPayload, now time.Time) error {
 	return s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var job model.BridgeJob
-		if err := tx.First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
 		_ = tx.Model(&model.BridgeControlOutbox{}).
@@ -1076,7 +1087,7 @@ func (s *Service) handleBridgeJobRejected(sess *BridgeSession, p bridge.JobRejec
 func (s *Service) handleBridgeJobStarted(sess *BridgeSession, p bridge.JobStartedPayload, now time.Time) error {
 	return s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var job model.BridgeJob
-		if err := tx.First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
 		_ = tx.Model(&model.BridgeControlOutbox{}).
@@ -1115,7 +1126,7 @@ func (s *Service) handleBridgeJobProgress(sess *BridgeSession, p bridge.JobProgr
 	}
 	return s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var job model.BridgeJob
-		if err := tx.First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
 		if bridge.IsTerminalPhase(job.ExecutionPhase) {
@@ -1285,15 +1296,33 @@ func (s *Service) handleBridgeReconcileSnapshot(sess *BridgeSession, p bridge.Re
 		// Missing from device ledger after START_AUTHORIZED is NEVER proof it didn't execute.
 		if attempt.ExecutionPhase == bridge.PhaseStartAuthorized || attempt.ExecutionPhase == bridge.PhaseStarting || attempt.ExecutionPhase == bridge.PhaseSubmitted || attempt.ExecutionPhase == bridge.PhaseRunning {
 			_ = s.repo.WithBridgeTx(func(tx *gorm.DB) error {
-				_ = tx.Model(&model.BridgeJob{}).Where("id = ?", attempt.JobID).Updates(map[string]any{
+				var job model.BridgeJob
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ?", attempt.JobID).Error; err != nil {
+					return err
+				}
+				if job.ActiveAttemptID != attempt.ID || job.ReconcileState == bridge.ReconcileHumanReconciled || bridge.IsTerminalPhase(job.ExecutionPhase) {
+					return nil
+				}
+				var currentAttempt model.BridgeJobAttempt
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&currentAttempt, "id = ? AND job_id = ?", attempt.ID, job.ID).Error; err != nil {
+					return err
+				}
+				if bridge.IsTerminalPhase(currentAttempt.ExecutionPhase) || currentAttempt.ReconcileState == bridge.ReconcileHumanReconciled {
+					return nil
+				}
+				if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
 					"reconcile_state": bridge.ReconcileOutcomeUnknown,
 					"updated_at":      now,
-				}).Error
-				_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", attempt.ID).Updates(map[string]any{
+				}).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", currentAttempt.ID).Updates(map[string]any{
 					"reconcile_state": bridge.ReconcileOutcomeUnknown,
 					"updated_at":      now,
-				}).Error
-				return s.repo.AppendBridgeJobEventTx(tx, attempt.JobID, attempt.UserID, attempt.ID, "reconcile_missing_unknown", map[string]any{
+				}).Error; err != nil {
+					return err
+				}
+				return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, currentAttempt.ID, "reconcile_missing_unknown", map[string]any{
 					"message": "重连对账时设备账本缺少该已授权尝试记录，已标记为结果未知，请人工核对（不会自动重跑）",
 				}, now)
 			})

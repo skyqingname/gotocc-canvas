@@ -9,6 +9,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"yingce/backend/internal/bridge"
 	"yingce/backend/internal/model"
 )
@@ -218,11 +219,15 @@ func (s *Service) flushBridgeOutboxForDevice(deviceID string) {
 func (s *Service) markBridgePermitExpired(jobID, attemptID string, now time.Time) {
 	_ = s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var job model.BridgeJob
-		if err := tx.First(&job, "id = ?", jobID).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ?", jobID).Error; err != nil {
 			return err
 		}
 		if job.ExecutionPhase != bridge.PhaseStartAuthorized {
 			return nil
+		}
+		var attempt model.BridgeJobAttempt
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&attempt, "id = ? AND job_id = ?", attemptID, job.ID).Error; err != nil {
+			return err
 		}
 		// Never claim an authorized permit did not execute; move into reconciling instead.
 		_ = tx.Model(&model.BridgeJob{}).Where("id = ?", jobID).Updates(map[string]any{
@@ -326,22 +331,30 @@ func (s *Service) runBridgeSweep(now time.Time) {
 				continue
 			}
 			_ = s.repo.WithBridgeTx(func(tx *gorm.DB) error {
-				res := tx.Model(&model.BridgeJob{}).
-					Where("id = ? AND reconcile_state = ?", job.ID, bridge.ReconcileObserved).
-					Updates(map[string]any{
-						"reconcile_state": bridge.ReconcileReconciling,
-						"updated_at":      now,
-					})
-				if res.Error != nil || res.RowsAffected == 0 {
-					return res.Error
+				var current model.BridgeJob
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "id = ?", job.ID).Error; err != nil {
+					return err
 				}
-				_ = tx.Model(&model.BridgeJobAttempt{}).
-					Where("id = ?", job.ActiveAttemptID).
-					Updates(map[string]any{
-						"reconcile_state": bridge.ReconcileReconciling,
-						"updated_at":      now,
-					}).Error
-				return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, job.ActiveAttemptID, "device_lost_reconciling", map[string]any{
+				if current.ReconcileState != bridge.ReconcileObserved || (current.ExecutionPhase != bridge.PhaseStartAuthorized && current.ExecutionPhase != bridge.PhaseStarting && current.ExecutionPhase != bridge.PhaseSubmitted && current.ExecutionPhase != bridge.PhaseRunning) {
+					return nil
+				}
+				var attempt model.BridgeJobAttempt
+				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&attempt, "id = ? AND job_id = ?", current.ActiveAttemptID, current.ID).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&model.BridgeJob{}).Where("id = ?", current.ID).Updates(map[string]any{
+					"reconcile_state": bridge.ReconcileReconciling,
+					"updated_at":      now,
+				}).Error; err != nil {
+					return err
+				}
+				if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", attempt.ID).Updates(map[string]any{
+					"reconcile_state": bridge.ReconcileReconciling,
+					"updated_at":      now,
+				}).Error; err != nil {
+					return err
+				}
+				return s.repo.AppendBridgeJobEventTx(tx, current.ID, current.UserID, attempt.ID, "device_lost_reconciling", map[string]any{
 					"message": "设备失联，任务结果待重连核对（不会自动重跑）",
 				}, now)
 			})
