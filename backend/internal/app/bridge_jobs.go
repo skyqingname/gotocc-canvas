@@ -61,6 +61,9 @@ type BridgeJobCreateRequest struct {
 	InputArtifactIDs []string        `json:"inputArtifactIds,omitempty"`
 	OutputFilename   string          `json:"outputFilename,omitempty"`
 	PublicOrigin     string          `json:"-"`
+	// SessionGrantRequired is set by the cloud-agent batch path. Direct bridge
+	// jobs remain explicitly user initiated and do not consume a batch grant.
+	SessionGrantRequired bool `json:"-"`
 }
 
 type BridgeJobView struct {
@@ -309,6 +312,19 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 		}
 		inputRefs = append(inputRefs, ref)
 	}
+	if req.SessionGrantRequired {
+		var deviceRoles []string
+		if dev.RolesJSON != "" {
+			_ = json.Unmarshal([]byte(dev.RolesJSON), &deviceRoles)
+		}
+		grant, grantErr := s.MatchAndConsumeBridgeSessionGrant(userID, strings.TrimSpace(req.ProjectID), strings.TrimSpace(req.CanvasID), dev.ID, deviceRoles, cmd)
+		if grantErr != nil {
+			return nil, grantErr
+		}
+		if grant == nil {
+			return nil, kernel.Forbidden("未找到匹配的会话批授权")
+		}
+	}
 	var uploadTargets []bridge.ArtifactRef
 	if outName := strings.TrimSpace(req.OutputFilename); outName != "" && strings.TrimSpace(req.PublicOrigin) != "" {
 		_, upRef, err := s.CreateBridgeArtifactUploadIntent(userID, dev.ID, jobID, outName, "", req.PublicOrigin)
@@ -318,6 +334,12 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 		uploadTargets = append(uploadTargets, upRef)
 	}
 	inArtJSON := ""
+	pendingUploadTargetsJSON := ""
+	if len(uploadTargets) > 0 {
+		if raw, err := json.Marshal(uploadTargets); err == nil {
+			pendingUploadTargetsJSON = string(raw)
+		}
+	}
 	if len(inputRefs) > 0 {
 		if raw, err := json.Marshal(inputRefs); err == nil {
 			inArtJSON = string(raw)
@@ -378,6 +400,7 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 		RecoveryClass:      bridge.CommandRecoveryClass(cmd),
 		PayloadJSON:        string(args),
 		InputArtifactsJSON: inArtJSON,
+		PendingUploadsJSON: pendingUploadTargetsJSON,
 		Summary:            summary,
 		CallHash:           callHash,
 		TimeoutSec:         timeout,
@@ -450,6 +473,10 @@ func (s *Service) drainBridgeQueuedJobsForDevice(deviceID string) {
 		if job.InputArtifactsJSON != "" {
 			_ = json.Unmarshal([]byte(job.InputArtifactsJSON), &inputRefs)
 		}
+		var uploadTargets []bridge.ArtifactRef
+		if job.PendingUploadsJSON != "" {
+			_ = json.Unmarshal([]byte(job.PendingUploadsJSON), &uploadTargets)
+		}
 		offerPayload, _ := json.Marshal(bridge.JobOfferPayload{
 			JobID:              job.ID,
 			AttemptID:          job.ActiveAttemptID,
@@ -463,6 +490,7 @@ func (s *Service) drainBridgeQueuedJobsForDevice(deviceID string) {
 			RecoveryClass:      job.RecoveryClass,
 			Arguments:          json.RawMessage(job.PayloadJSON),
 			InputArtifacts:     inputRefs,
+			UploadTargets:      uploadTargets,
 		})
 		err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 			res := tx.Model(&model.BridgeJob{}).
@@ -1131,6 +1159,7 @@ func (s *Service) handleBridgeJobReceipt(sess *BridgeSession, p bridge.JobReceip
 			"output_tail":           tail,
 			"output_truncated":      truncated,
 			"output_artifacts_json": outArtJSON,
+			"pending_uploads_json":  "",
 			"result_json":           resultJSON,
 			"exit_code":             p.ExitCode,
 			"error_reason":          sanitizeBridgeText(p.ErrorReason, 64, ""),

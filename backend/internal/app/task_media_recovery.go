@@ -397,6 +397,28 @@ func (s *Service) RecoverTaskMedia(userID, id string) (*model.Task, error) {
 	return taskForOutput(*next), nil
 }
 
+// Registration failures happen after the media resource has already been made
+// durable. They are safe to retry indefinitely because the retry only replays
+// idempotent asset/project registration and never downloads or regenerates media.
+func (s *Service) mediaRecoveryRegistrationCanRetry(task *model.Task, checkpoint *mediaCheckpoint) bool {
+	if task == nil || checkpoint == nil || task.MediaStage != "register" || len(checkpoint.Items) == 0 {
+		return false
+	}
+	for index, item := range checkpoint.Items {
+		var resource *model.Resource
+		var err error
+		if strings.TrimSpace(item.ResourceID) != "" {
+			resource, err = s.repo.ResourceForUser(task.UserID, item.ResourceID)
+		} else {
+			resource, err = s.resourceForUploadKey(task.UserID, mediaUploadKey(task.ID, index))
+		}
+		if err != nil || resource == nil || resource.Status != model.ResourceStatusReady {
+			return false
+		}
+	}
+	return true
+}
+
 // 任务中心和短剧共用人工保存额度。短剧在同一事务内恢复作业与媒体槽位。
 func (s *Service) requeueManualTaskMedia(repo *repository.Repository, task *model.Task) error {
 	// Never silently restore a refunded order (the old video recovery does that).
@@ -416,7 +438,7 @@ func (s *Service) requeueManualTaskMedia(repo *repository.Repository, task *mode
 	if err != nil {
 		return err
 	}
-	if checkpoint.ManualAttempts >= 3 {
+	if checkpoint.ManualAttempts >= 3 && !s.mediaRecoveryRegistrationCanRetry(task, checkpoint) {
 		return BadAuthRequest("已达到重试保存上限，请联系管理员核对渠道结果")
 	}
 	if time.Since(checkpoint.LastManualAt) < time.Minute {

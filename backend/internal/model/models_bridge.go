@@ -105,6 +105,7 @@ type BridgeJob struct {
 	ProgressPct         int        `gorm:"not null;default:0" json:"progressPct"`
 	ProgressMessage     string     `gorm:"size:240" json:"progressMessage,omitempty"`
 	InputArtifactsJSON  string     `gorm:"type:text" json:"-"`
+	PendingUploadsJSON  string     `gorm:"type:text" json:"-"`
 	OutputArtifactsJSON string     `gorm:"type:text" json:"-"`
 	ResultJSON          string     `gorm:"type:text" json:"-"`
 	ExitCode            *int       `json:"exitCode,omitempty"`

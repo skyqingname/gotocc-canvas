@@ -183,12 +183,18 @@ func cloudAgentPreviewBridgeSubmitJob(repo *repository.Repository, userID, _ str
 }
 
 func cloudAgentHandleBridgeSubmitJob(_ *repository.Repository, userID string, state *cloudAgentRuntime, call cloudAgentCall, services ...*Service) (any, error) {
-	if !cloudAgentBridgeCallApproved(state, call) {
-		return nil, Forbidden("本地设备操作必须先取得本次调用的明确审批")
-	}
 	var args BridgeJobCreateRequest
 	if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
 		return nil, cloudAgentJSONArgumentError(err)
+	}
+	if state == nil || state.Request.PermissionMode == "read_only" {
+		return nil, Forbidden("只读会话不能执行本地设备操作")
+	}
+	// A normal tool call still needs its one-call approval. A session grant is
+	// the explicit batch alternative and is consumed by CreateBridgeJob only
+	// after the target device and artifact request have been validated.
+	if !cloudAgentBridgeCallApproved(state, call) {
+		args.SessionGrantRequired = true
 	}
 	args.AgentRunID = state.RuntimeRunID
 	args.CanvasID = state.Request.CanvasID

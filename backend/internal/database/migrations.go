@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 129
+const CurrentSchemaVersion int64 = 130
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -511,6 +511,12 @@ var schemaMigrations = []migration{
 			}
 		}
 		return tx.AutoMigrate(&model.BridgeArtifact{}, &model.BridgeSessionGrant{})
+	}},
+	{version: 130, name: "yingce_bridge_pending_upload_targets", checksum: "sha256:yingce-bridge-pending-upload-targets-v130-20261221", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.BridgeJob{}, "PendingUploadsJSON") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.BridgeJob{}, "PendingUploadsJSON")
 	}},
 }
 

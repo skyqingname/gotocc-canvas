@@ -192,6 +192,10 @@ export function useCanvasMediaTools({
                     assetIds.set(mediaNode.id, result.assetId);
                 } catch (error) {
                     message.warning(translate("canvasPage.mediaTools.mediaNodeAssetWriteFailed", { error: error instanceof Error ? error.message : translate("canvasPage.common.unknownError") }));
+                    // A successful-looking node without its durable asset ID is not
+                    // safe to commit. The next canvas sync would submit a media
+                    // reference that the server rejects as not yet materialized.
+                    throw error;
                 }
             }
             if (assetIds.size > 0) {
