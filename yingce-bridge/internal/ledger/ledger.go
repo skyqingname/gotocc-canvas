@@ -236,8 +236,20 @@ func (l *Ledger) RecordInboxMessage(messageID string) (bool, error) {
 }
 
 func (l *Ledger) DeleteInboxMessage(messageID string) error {
-	_, err := l.db.Exec(`DELETE FROM control_inbox WHERE message_id = ?`, messageID)
+	_, err := l.db.Exec("DELETE FROM control_inbox WHERE message_id = ?", messageID)
 	return err
+}
+
+func (l *Ledger) InboxMessageReceivedAt(messageID string) (time.Time, bool, error) {
+	var received int64
+	err := l.db.QueryRow("SELECT received_at FROM control_inbox WHERE message_id = ?", messageID).Scan(&received)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return time.Unix(received, 0).UTC(), true, nil
 }
 
 func (l *Ledger) SaveAttempt(rec AttemptRecord) error {

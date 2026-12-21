@@ -200,13 +200,22 @@ func (g *Gate) HandleOffer(env protocol.Envelope) error {
 		return err
 	}
 	if !inserted {
-		// A prior delivery may have failed after recording the inbox row but before
-		// creating the attempt. Remove that stale marker and retry the offer.
+		// A concurrent delivery may still be between inbox insert and attempt save.
+		// Keep a fresh marker so it cannot race the first handler and create a second nonce.
 		if existing, err := g.ledger.GetAttempt(offer.AttemptID); err == nil {
 			return g.replayOffer(offer, existing)
 		}
-		if err := g.ledger.DeleteInboxMessage(env.MessageID); err != nil {
-			return fmt.Errorf("清理失败的本地任务收件箱记录: %w", err)
+		receivedAt, found, err := g.ledger.InboxMessageReceivedAt(env.MessageID)
+		if err != nil {
+			return err
+		}
+		if found && time.Since(receivedAt) < 2*protocol.MaxStartPermitWindow {
+			return nil
+		}
+		if found {
+			if err := g.ledger.DeleteInboxMessage(env.MessageID); err != nil {
+				return fmt.Errorf("清理失败的本地任务收件箱记录: %w", err)
+			}
 		}
 	}
 	discardInbox := func(cause error) error {
@@ -238,16 +247,29 @@ func (g *Gate) replayOffer(offer protocol.JobOfferPayload, existing *ledger.Atte
 	switch existing.ExecutionPhase {
 	case protocol.PhasePrepared:
 		// Server outbox redelivers the same MessageID until OFFER is acknowledged.
-		// Re-send PREPARED if we are still awaiting start_permit so a dropped frame self-heals.
+		// Re-send PREPARED if we are still awaiting start_permit, preserving the
+		// original deadline instead of extending it on every redelivery.
 		if existing.PermitID == "" && !existing.CancelRequested {
 			g.mu.Lock()
-			g.preparedAt[offer.AttemptID] = time.Now()
+			if _, ok := g.preparedAt[offer.AttemptID]; !ok {
+				anchor := existing.UpdatedAt
+				if anchor.IsZero() {
+					anchor = time.Now()
+				}
+				g.preparedAt[offer.AttemptID] = anchor
+			}
 			g.mu.Unlock()
 			return g.sendPrepared(offer, existing.PreparedNonce, existing.GrantRevision)
 		}
 	case protocol.PhaseAwaitingLocalElevation:
 		now := time.Now().UTC()
 		if existing.ElevationExpiresAt == nil || !now.Before(*existing.ElevationExpiresAt) {
+			g.mu.Lock()
+			if pending, ok := g.elevations[offer.AttemptID]; ok {
+				delete(g.elevations, offer.AttemptID)
+				pending.timer.Stop()
+			}
+			g.mu.Unlock()
 			existing.ExecutionPhase = protocol.PhaseRejected
 			_ = g.ledger.SaveAttempt(*existing)
 			return g.emit(protocol.MsgJobRejected, protocol.JobRejectedPayload{
@@ -647,6 +669,10 @@ func (g *Gate) HandleStartPermit(env protocol.Envelope) error {
 	overrideHash, hasOverride := g.overrides[permit.AttemptID]
 	delete(g.overrides, permit.AttemptID)
 	g.mu.Unlock()
+	if !hasPrep && !rec.UpdatedAt.IsZero() {
+		prepTime = rec.UpdatedAt
+		hasPrep = true
+	}
 	if !hasPrep || time.Since(prepTime) > protocol.MaxStartPermitWindow+5*time.Second {
 		return g.rejectPermit(permit, protocol.ReasonGrantExpired, "启动许可单调时钟窗口已过期，请重新发起")
 	}
