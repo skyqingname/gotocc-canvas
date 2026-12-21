@@ -94,6 +94,7 @@ type Service struct {
 	canvas                   *canvas.Service
 	canvasRealtime           *canvas.RealtimeHub
 	bridge                   *bridgeHub
+	bridgeQueueMu            sync.Mutex
 	workbench                *workbench.Service
 	poseLibrary              *poselibrary.Service
 	inspirationFeed          *inspirations.Service

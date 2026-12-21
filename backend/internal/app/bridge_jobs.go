@@ -459,6 +459,8 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 }
 
 func (s *Service) drainBridgeQueuedJobsForDevice(deviceID string) {
+	s.bridgeQueueMu.Lock()
+	defer s.bridgeQueueMu.Unlock()
 	if !s.bridgeHub().IsConnected(deviceID) {
 		return
 	}

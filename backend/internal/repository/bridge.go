@@ -202,20 +202,24 @@ func (r *Repository) CreateBridgeJobWithOutboxAndGrant(job *model.BridgeJob, att
 func (r *Repository) createBridgeJobWithOutbox(job *model.BridgeJob, attempt *model.BridgeJobAttempt, outbox *model.BridgeControlOutbox, eventType string, eventPayload any, grantID string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if grantID != "" {
-			// Check expiry at the moment the grant is consumed, after all preparation work.
-			// job.CreatedAt may be stale by the time this transaction acquires the row lock.
-			when := time.Now().UTC()
-			res := tx.Model(&model.BridgeSessionGrant{}).
-				Where("id = ? AND revoked_at IS NULL AND expires_at > ? AND used_jobs < max_jobs", grantID, when).
-				Updates(map[string]any{
-					"used_jobs":  gorm.Expr("used_jobs + 1"),
-					"updated_at": when,
-				})
-			if res.Error != nil {
-				return res.Error
+			// Lock the grant row first, then evaluate expiry so a lock wait cannot
+			// consume a grant that expired while this transaction was blocked.
+			var grant model.BridgeSessionGrant
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&grant, "id = ?", grantID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrBridgeSessionGrantUnavailable
+				}
+				return err
 			}
-			if res.RowsAffected != 1 {
+			when := time.Now().UTC()
+			if grant.RevokedAt != nil || !grant.ExpiresAt.After(when) || grant.UsedJobs >= grant.MaxJobs {
 				return ErrBridgeSessionGrantUnavailable
+			}
+			if err := tx.Model(&model.BridgeSessionGrant{}).Where("id = ?", grantID).Updates(map[string]any{
+				"used_jobs":  gorm.Expr("used_jobs + 1"),
+				"updated_at": when,
+			}).Error; err != nil {
+				return err
 			}
 		}
 		if err := tx.Create(job).Error; err != nil {
