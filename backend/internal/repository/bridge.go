@@ -105,7 +105,7 @@ func (r *Repository) BumpBridgeDeviceEpoch(id string, now time.Time) (int64, err
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&dev, "id = ?", id).Error; err != nil {
 			return err
 		}
-		if dev.Status != "active" {
+		if dev.Status != bridge.DeviceStatusActive {
 			return errors.New("device revoked")
 		}
 		epoch = dev.ConnectionEpoch + 1
@@ -192,6 +192,11 @@ func (r *Repository) BridgeJobAttemptsForJob(userID, jobID string) ([]model.Brid
 	return rows, err
 }
 
+var (
+	ErrBridgeDeviceRevoked = errors.New("bridge device revoked")
+	ErrBridgeDevicePaused  = errors.New("bridge device paused")
+)
+
 func (r *Repository) CreateBridgeJobWithOutbox(job *model.BridgeJob, attempt *model.BridgeJobAttempt, outbox *model.BridgeControlOutbox, eventType string, eventPayload any) error {
 	return r.createBridgeJobWithOutbox(job, attempt, outbox, eventType, eventPayload, "")
 }
@@ -205,6 +210,12 @@ func (r *Repository) createBridgeJobWithOutbox(job *model.BridgeJob, attempt *mo
 		var dev model.BridgeDevice
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&dev, "id = ?", job.DeviceID).Error; err != nil {
 			return err
+		}
+		if dev.Status != "active" {
+			return ErrBridgeDeviceRevoked
+		}
+		if dev.Paused {
+			return ErrBridgeDevicePaused
 		}
 		if outbox != nil {
 			maxConc := dev.MaxConcurrency

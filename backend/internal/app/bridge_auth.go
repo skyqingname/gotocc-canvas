@@ -288,6 +288,7 @@ func (s *Service) DecideBridgePairing(userID, rawUserCode, decision, deviceName 
 			}
 			return err
 		}
+		now = time.Now().UTC()
 		if session.ConsumedAt != nil || session.ApprovedAt != nil || session.DeniedAt != nil {
 			return kernel.NewAppError(409, "该配对请求已处理，请勿重复提交")
 		}

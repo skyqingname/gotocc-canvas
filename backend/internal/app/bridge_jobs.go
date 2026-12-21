@@ -437,6 +437,16 @@ func (s *Service) CreateBridgeJob(userID string, req BridgeJobCreateRequest) (*B
 	if errors.Is(createErr, repository.ErrBridgeSessionGrantUnavailable) {
 		return nil, kernel.Forbidden("会话批授权已用尽或已失效")
 	}
+	if errors.Is(createErr, repository.ErrBridgeDevicePaused) {
+		err := kernel.NewAppError(409, "目标设备已暂停接单")
+		err.Reason = bridge.ReasonDevicePaused
+		return nil, err
+	}
+	if errors.Is(createErr, repository.ErrBridgeDeviceRevoked) {
+		err := kernel.NewAppError(409, "目标设备已撤销")
+		err.Reason = bridge.ReasonDeviceRevoked
+		return nil, err
+	}
 	if createErr != nil {
 		return nil, createErr
 	}
@@ -944,6 +954,9 @@ func (s *Service) handleBridgeJobPrepared(sess *BridgeSession, p bridge.JobPrepa
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&attempt, "id = ? AND job_id = ? AND device_id = ?", p.AttemptID, job.ID, sess.DeviceID).Error; err != nil {
 			return err
 		}
+		if job.ActiveAttemptID != attempt.ID {
+			return nil
+		}
 		// Mark offer outbox acknowledged.
 		_ = tx.Model(&model.BridgeControlOutbox{}).
 			Where("device_id = ? AND job_id = ? AND attempt_id = ? AND message_type = ?", sess.DeviceID, job.ID, attempt.ID, bridge.MsgJobOffer).
@@ -1019,10 +1032,23 @@ func (s *Service) handleBridgeJobElevation(sess *BridgeSession, p bridge.JobElev
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
+		var attempt model.BridgeJobAttempt
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&attempt, "id = ? AND job_id = ? AND device_id = ?", p.AttemptID, job.ID, sess.DeviceID).Error; err != nil {
+			return err
+		}
+		if job.ActiveAttemptID != attempt.ID {
+			return nil
+		}
 		_ = tx.Model(&model.BridgeControlOutbox{}).
-			Where("device_id = ? AND job_id = ? AND attempt_id = ? AND message_type = ?", sess.DeviceID, job.ID, p.AttemptID, bridge.MsgJobOffer).
+			Where("device_id = ? AND job_id = ? AND attempt_id = ? AND message_type = ?", sess.DeviceID, job.ID, attempt.ID, bridge.MsgJobOffer).
 			Update("acknowledged_at", now).Error
-		if bridge.IsTerminalPhase(job.ExecutionPhase) {
+		if bridge.IsTerminalPhase(job.ExecutionPhase) || bridge.IsTerminalPhase(attempt.ExecutionPhase) || job.ReconcileState == bridge.ReconcileHumanReconciled || attempt.ReconcileState == bridge.ReconcileHumanReconciled {
+			return nil
+		}
+		if job.ExecutionPhase == bridge.PhaseAwaitingLocalElevation || attempt.ExecutionPhase == bridge.PhaseAwaitingLocalElevation {
+			return nil
+		}
+		if !bridge.CanTransitionPhase(job.ExecutionPhase, bridge.PhaseAwaitingLocalElevation) || !bridge.CanTransitionPhase(attempt.ExecutionPhase, bridge.PhaseAwaitingLocalElevation) {
 			return nil
 		}
 		ttl := bridge.ElevationWaitTimeout
@@ -1039,28 +1065,39 @@ func (s *Service) handleBridgeJobElevation(sess *BridgeSession, p bridge.JobElev
 		}).Error; err != nil {
 			return err
 		}
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", p.AttemptID).Updates(map[string]any{
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", attempt.ID).Updates(map[string]any{
 			"execution_phase": bridge.PhaseAwaitingLocalElevation,
 			"updated_at":      now,
-		}).Error
-		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, p.AttemptID, "elevation_required", map[string]any{
+		}).Error; err != nil {
+			return err
+		}
+		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, attempt.ID, "elevation_required", map[string]any{
 			"reason":    p.Reason,
 			"detail":    p.Detail,
 			"expiresAt": exp,
 		}, now)
 	})
 }
-
 func (s *Service) handleBridgeJobRejected(sess *BridgeSession, p bridge.JobRejectedPayload, now time.Time) error {
 	return s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var job model.BridgeJob
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
+		var attempt model.BridgeJobAttempt
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&attempt, "id = ? AND job_id = ? AND device_id = ?", p.AttemptID, job.ID, sess.DeviceID).Error; err != nil {
+			return err
+		}
+		if job.ActiveAttemptID != attempt.ID {
+			return nil
+		}
 		_ = tx.Model(&model.BridgeControlOutbox{}).
-			Where("device_id = ? AND job_id = ? AND attempt_id = ?", sess.DeviceID, job.ID, p.AttemptID).
+			Where("device_id = ? AND job_id = ? AND attempt_id = ?", sess.DeviceID, job.ID, attempt.ID).
 			Update("acknowledged_at", now).Error
-		if bridge.IsTerminalPhase(job.ExecutionPhase) {
+		if bridge.IsTerminalPhase(job.ExecutionPhase) || bridge.IsTerminalPhase(attempt.ExecutionPhase) || job.ReconcileState == bridge.ReconcileHumanReconciled || attempt.ReconcileState == bridge.ReconcileHumanReconciled {
+			return nil
+		}
+		if !bridge.CanTransitionPhase(job.ExecutionPhase, bridge.PhaseRejected) || !bridge.CanTransitionPhase(attempt.ExecutionPhase, bridge.PhaseRejected) {
 			return nil
 		}
 		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
@@ -1072,49 +1109,65 @@ func (s *Service) handleBridgeJobRejected(sess *BridgeSession, p bridge.JobRejec
 		}).Error; err != nil {
 			return err
 		}
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", p.AttemptID).Updates(map[string]any{
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", attempt.ID).Updates(map[string]any{
 			"execution_phase": bridge.PhaseRejected,
 			"finished_at":     now,
 			"updated_at":      now,
-		}).Error
-		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, p.AttemptID, "job_rejected", map[string]any{
+		}).Error; err != nil {
+			return err
+		}
+		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, attempt.ID, "job_rejected", map[string]any{
 			"reason": p.Reason,
 			"detail": p.Detail,
 		}, now)
 	})
 }
-
 func (s *Service) handleBridgeJobStarted(sess *BridgeSession, p bridge.JobStartedPayload, now time.Time) error {
 	return s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 		var job model.BridgeJob
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
-		_ = tx.Model(&model.BridgeControlOutbox{}).
-			Where("device_id = ? AND job_id = ? AND attempt_id = ? AND message_type = ?", sess.DeviceID, job.ID, p.AttemptID, bridge.MsgJobStartPermit).
-			Update("acknowledged_at", now).Error
-		if bridge.IsTerminalPhase(job.ExecutionPhase) {
+		var attempt model.BridgeJobAttempt
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&attempt, "id = ? AND job_id = ? AND device_id = ?", p.AttemptID, job.ID, sess.DeviceID).Error; err != nil {
+			return err
+		}
+		if job.ActiveAttemptID != attempt.ID || bridge.IsTerminalPhase(job.ExecutionPhase) || bridge.IsTerminalPhase(attempt.ExecutionPhase) || job.ReconcileState == bridge.ReconcileHumanReconciled || attempt.ReconcileState == bridge.ReconcileHumanReconciled {
 			return nil
 		}
-		_ = tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
+		if p.PermitID == "" || p.PermitID != attempt.StartPermitID {
+			return errors.New("bridge start permit mismatch")
+		}
+		if !bridge.CanTransitionPhase(job.ExecutionPhase, bridge.PhaseRunning) || !bridge.CanTransitionPhase(attempt.ExecutionPhase, bridge.PhaseRunning) {
+			return nil
+		}
+		if err := tx.Model(&model.BridgeControlOutbox{}).
+			Where("device_id = ? AND job_id = ? AND attempt_id = ? AND message_type = ?", sess.DeviceID, job.ID, attempt.ID, bridge.MsgJobStartPermit).
+			Update("acknowledged_at", now).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
 			"execution_phase": bridge.PhaseRunning,
 			"reconcile_state": bridge.ReconcileObserved,
 			"effect_state":    bridge.EffectPossible,
 			"updated_at":      now,
-		}).Error
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", p.AttemptID).Updates(map[string]any{
+		}).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", attempt.ID).Updates(map[string]any{
 			"execution_phase": bridge.PhaseRunning,
 			"reconcile_state": bridge.ReconcileObserved,
 			"effect_state":    bridge.EffectPossible,
 			"external_ref":    sanitizeBridgeText(p.ExternalRef, 160, ""),
 			"updated_at":      now,
-		}).Error
-		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, p.AttemptID, "job_started", map[string]any{
+		}).Error; err != nil {
+			return err
+		}
+		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, attempt.ID, "job_started", map[string]any{
 			"permitId": p.PermitID,
 		}, now)
 	})
 }
-
 func (s *Service) handleBridgeJobProgress(sess *BridgeSession, p bridge.JobProgressPayload, now time.Time) error {
 	tail, truncated := bridge.TruncateUTF8Tail(p.OutputTail, bridge.MaxOutputTailBytes)
 	pct := p.ProgressPct
@@ -1129,7 +1182,7 @@ func (s *Service) handleBridgeJobProgress(sess *BridgeSession, p bridge.JobProgr
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ? AND device_id = ? AND user_id = ?", p.JobID, sess.DeviceID, sess.UserID).Error; err != nil {
 			return err
 		}
-		if bridge.IsTerminalPhase(job.ExecutionPhase) {
+		if job.ActiveAttemptID != p.AttemptID || bridge.IsTerminalPhase(job.ExecutionPhase) || job.ReconcileState == bridge.ReconcileHumanReconciled {
 			return nil
 		}
 		updates := map[string]any{
@@ -1173,6 +1226,13 @@ func (s *Service) handleBridgeJobReceipt(sess *BridgeSession, p bridge.JobReceip
 		}
 		if attempt.CallHash != p.CallHash && p.CallHash != "" {
 			return errors.New("receipt callHash mismatch")
+		}
+		if job.ActiveAttemptID != attempt.ID {
+			ackPayload, _ = json.Marshal(bridge.ReceiptCommittedPayload{JobID: job.ID, AttemptID: attempt.ID, ReceiptDigest: p.ReceiptDigest})
+			return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, attempt.ID, "receipt_ignored_inactive_attempt", map[string]any{
+				"activeAttemptId": job.ActiveAttemptID,
+				"receiptDigest":   p.ReceiptDigest,
+			}, now)
 		}
 		// Idempotent replay of identical immutable receipt.
 		if attempt.ReceiptDigest != "" {
