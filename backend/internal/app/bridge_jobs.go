@@ -488,7 +488,30 @@ func (s *Service) drainBridgeQueuedJobsForDevice(deviceID string) {
 		}
 		var uploadTargets []bridge.ArtifactRef
 		if job.PendingUploadsJSON != "" {
-			_ = json.Unmarshal([]byte(job.PendingUploadsJSON), &uploadTargets)
+			if err := json.Unmarshal([]byte(job.PendingUploadsJSON), &uploadTargets); err != nil {
+				continue
+			}
+			refreshed := make([]bridge.ArtifactRef, 0, len(uploadTargets))
+			for _, ref := range uploadTargets {
+				refreshedRef, err := s.RefreshBridgeArtifactUploadIntent(job.UserID, job.DeviceID, job.ID, ref)
+				if err != nil {
+					refreshed = nil
+					break
+				}
+				refreshed = append(refreshed, refreshedRef)
+			}
+			if refreshed == nil {
+				continue
+			}
+			uploadTargets = refreshed
+		}
+		pendingUploadTargetsJSON := ""
+		if len(uploadTargets) > 0 {
+			if raw, err := json.Marshal(uploadTargets); err != nil {
+				continue
+			} else {
+				pendingUploadTargetsJSON = string(raw)
+			}
 		}
 		offerPayload, _ := json.Marshal(bridge.JobOfferPayload{
 			JobID:              job.ID,
@@ -506,9 +529,13 @@ func (s *Service) drainBridgeQueuedJobsForDevice(deviceID string) {
 			UploadTargets:      uploadTargets,
 		})
 		err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
+			updates := map[string]any{"execution_phase": bridge.PhaseOffered, "updated_at": now}
+			if pendingUploadTargetsJSON != "" {
+				updates["pending_uploads_json"] = pendingUploadTargetsJSON
+			}
 			res := tx.Model(&model.BridgeJob{}).
 				Where("id = ? AND execution_phase = ?", job.ID, bridge.PhaseQueued).
-				Updates(map[string]any{"execution_phase": bridge.PhaseOffered, "updated_at": now})
+				Updates(updates)
 			if res.Error != nil || res.RowsAffected == 0 {
 				return res.Error
 			}

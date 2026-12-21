@@ -147,6 +147,51 @@ func (s *Service) CreateBridgeArtifactUploadIntent(userID, sourceDeviceID, jobID
 	return row, ref, nil
 }
 
+// RefreshBridgeArtifactUploadIntent rotates the short-lived upload token for a queued job.
+// The artifact row is reused so the queued job keeps one stable artifact identity.
+func (s *Service) RefreshBridgeArtifactUploadIntent(userID, sourceDeviceID, jobID string, ref bridge.ArtifactRef) (bridge.ArtifactRef, error) {
+	if err := s.requireLocalBridgeEnabled(); err != nil {
+		return bridge.ArtifactRef{}, err
+	}
+	row, err := s.repo.BridgeArtifactForUser(userID, strings.TrimSpace(ref.ArtifactID))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return bridge.ArtifactRef{}, kernel.NotFound("跨设备产物不存在")
+	}
+	if err != nil {
+		return bridge.ArtifactRef{}, err
+	}
+	if row.SourceDeviceID != strings.TrimSpace(sourceDeviceID) || row.JobID != strings.TrimSpace(jobID) {
+		return bridge.ArtifactRef{}, kernel.Forbidden("产物不属于当前本地任务")
+	}
+	if row.Status != "pending_upload" {
+		return bridge.ArtifactRef{}, kernel.NewAppError(409, "产物上传槽位已不可刷新")
+	}
+	parsed, err := url.Parse(strings.TrimSpace(ref.UploadURL))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return bridge.ArtifactRef{}, errors.New("产物上传地址无效，无法刷新上传令牌")
+	}
+	rawToken, err := bridge.GenerateOpaqueToken("bup_", 24)
+	if err != nil {
+		return bridge.ArtifactRef{}, err
+	}
+	now := time.Now().UTC()
+	exp := now.Add(bridge.ArtifactTokenTTL)
+	if err := s.repo.UpdateBridgeArtifactFields(row.ID, map[string]any{
+		"upload_hash":    bridge.HashToken(rawToken),
+		"upload_expires": exp,
+		"updated_at":     now,
+	}); err != nil {
+		return bridge.ArtifactRef{}, err
+	}
+	uploadURL := fmt.Sprintf("%s://%s/api/bridge/v1/artifacts/%s/upload?token=%s", parsed.Scheme, parsed.Host, url.PathEscape(row.ID), url.QueryEscape(rawToken))
+	return bridge.ArtifactRef{
+		ArtifactID: row.ID,
+		Filename:   row.Filename,
+		MimeType:   row.MimeType,
+		UploadURL:  uploadURL,
+	}, nil
+}
+
 // UploadBridgeArtifactByToken streams artifact bytes into isolated local staging with SHA-256 verification.
 func (s *Service) UploadBridgeArtifactByToken(artifactID, rawToken string, body io.Reader, expectedSHA256, contentType string) (*model.BridgeArtifact, error) {
 	if err := s.requireLocalBridgeEnabled(); err != nil {
