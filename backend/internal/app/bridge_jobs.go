@@ -1132,6 +1132,7 @@ func (s *Service) handleBridgeJobStarted(sess *BridgeSession, p bridge.JobStarte
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&attempt, "id = ? AND job_id = ? AND device_id = ?", p.AttemptID, job.ID, sess.DeviceID).Error; err != nil {
 			return err
 		}
+		now = time.Now().UTC()
 		if job.ActiveAttemptID != attempt.ID || bridge.IsTerminalPhase(job.ExecutionPhase) || bridge.IsTerminalPhase(attempt.ExecutionPhase) || job.ReconcileState == bridge.ReconcileHumanReconciled || attempt.ReconcileState == bridge.ReconcileHumanReconciled {
 			return nil
 		}
