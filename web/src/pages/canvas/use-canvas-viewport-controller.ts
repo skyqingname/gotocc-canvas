@@ -237,10 +237,9 @@ export function useCanvasViewportController({
             setSelectedNodeIds(new Set([node.id]));
             setSelectedConnectionId(null);
             setDialogNodeId(null);
-            setToolbarNodeId(null);
             focusNodesInView([node], 1.25);
         },
-        [focusNodesInView, nodesRef, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds, setToolbarNodeId],
+        [focusNodesInView, nodesRef, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds],
     );
 
     const handleCanvasDoubleClick = useCallback(

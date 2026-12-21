@@ -403,7 +403,7 @@ export default function BridgePage() {
                 {/* 左侧粘性快速目录 */}
                 <aside className="bridge-sidebar" aria-label="页面快速目录">
                     <div className="bridge-sidebar-head">
-                        <span className="bridge-sidebar-kicker">YINGCE BRIDGE</span>
+                        <span className="bridge-sidebar-kicker">GO TO CANVAS BRIDGE</span>
                         <div className="bridge-sidebar-title-row">
                             <h2 className="bridge-sidebar-title">本地连接</h2>
                         </div>
@@ -517,7 +517,7 @@ export default function BridgePage() {
                                         {releaseQuery.data?.version ? <span className="bridge-chip is-mono">v{releaseQuery.data.version}</span> : null}
                                     </div>
                                     <p className="bridge-hero-desc">
-                                        在你的电脑安装轻量桌面客户端（macOS / Windows / Linux），让在线影策 Agent 在你划定的信任范围内调用本地 MCP、受控 Shell 和本机软件；同时支持反向把在线画布暴露给 Codex / Claude Code。无需公网 IP，路径和密钥留在本机。
+                                        在你的电脑安装轻量桌面客户端（macOS / Windows / Linux），让在线云端 Agent 在你划定的信任范围内调用本地 MCP、受控 Shell 和本机软件；同时支持反向把在线画布暴露给 Codex / Claude Code。无需公网 IP，路径和密钥留在本机。
                                     </p>
                                 </div>
                             </div>
@@ -881,7 +881,7 @@ export default function BridgePage() {
                                 </span>
                                 <div className="bridge-scenario-title">双向画布连接</div>
                                 <p className="bridge-scenario-desc">
-                                    使用同一设备身份运行 <code>yingce-bridge mcp</code>，让 Codex / Claude Code 直接读写你的在线影策画布。
+                                    使用同一设备身份运行 <code>yingce-bridge mcp</code>，让 Codex / Claude Code 直接读写你的在线画布。
                                 </p>
                             </div>
                             <div className="bridge-scenario-card">

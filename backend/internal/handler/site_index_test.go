@@ -10,8 +10,8 @@ import (
 func TestRenderSiteMetadataDefaults(t *testing.T) {
 	block := renderSiteMetadata("https://canvas.example", "/", nil)
 	for _, want := range []string{
-		`<title>影策</title>`,
-		`<meta name="description" content="影策，面向 AI 影视与短剧创作的工作台。" />`,
+		`<title>GO TO CANVAS</title>`,
+		`<meta name="description" content="GO TO CANVAS，面向 AI 影视与短剧创作的工作台。" />`,
 		`<link rel="canonical" href="https://canvas.example/" />`,
 		`<link rel="icon" href="/favicon.ico" />`,
 		`<link rel="apple-touch-icon" href="/apple-touch-icon.png" />`,
@@ -53,7 +53,7 @@ func TestRenderSiteMetadataUsesConfiguredAppearance(t *testing.T) {
 			t.Fatalf("configured metadata missing %q in:\n%s", want, block)
 		}
 	}
-	if strings.Contains(block, "影策") {
+	if strings.Contains(block, "GO TO CANVAS") {
 		t.Fatalf("configured metadata leaked the built-in brand:\n%s", block)
 	}
 }

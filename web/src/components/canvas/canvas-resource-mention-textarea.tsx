@@ -79,6 +79,8 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "onS
     referenceTargetType?: CanvasNodeTypeId;
     activeDropReferenceId?: string | null;
     onReferenceFilesDrop?: (reference: CanvasResourceReference, files: File[]) => void;
+    /** 粘贴系统剪贴板中的图片/视频/音频文件时回调；未提供时维持纯文本粘贴。 */
+    onPasteFiles?: (files: File[]) => void;
     autoLinkEnabled?: boolean;
     mentionMenuLabels?: { connected?: string; search?: string };
 };
@@ -111,6 +113,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         referenceTargetType,
         activeDropReferenceId,
         onReferenceFilesDrop,
+        onPasteFiles,
         autoLinkEnabled = false,
         mentionMenuLabels,
         actionsRef,
@@ -588,6 +591,15 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                         props.onCompositionEnd?.(event as unknown as React.CompositionEvent<HTMLTextAreaElement>);
                     }}
                     onPaste={(event: ClipboardEvent<HTMLDivElement>) => {
+                        const mediaFiles = Array.from(event.clipboardData?.items || [])
+                            .filter((item) => item.kind === "file" && (item.type.startsWith("image/") || item.type.startsWith("video/") || item.type.startsWith("audio/")))
+                            .map((item) => item.getAsFile())
+                            .filter((file): file is File => Boolean(file));
+                        if (onPasteFiles && mediaFiles.length) {
+                            event.preventDefault();
+                            onPasteFiles(mediaFiles);
+                            return;
+                        }
                         event.preventDefault();
                         replaceEditableSelection(event.clipboardData.getData("text/plain"));
                     }}

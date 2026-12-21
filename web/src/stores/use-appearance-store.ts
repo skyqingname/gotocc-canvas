@@ -64,19 +64,26 @@ useDocumentTitleStore.subscribe(() => {
     document.title = documentTitleFor(useAppearanceStore.getState().appearance);
 });
 
+const LEGACY_BRAND_RE = /影策|影测|\byingce(?:\s+studio)?\b/i;
+
+function sanitizeLegacyBrandCopy(text: string, brand: string) {
+    return text.replace(/影策|影测|\byingce(?:\s+studio)?\b/gi, brand);
+}
+
 export function normalizePublicAppearance(value?: Partial<PublicAppearance> | null): PublicAppearance {
-    const brandName = String(value?.brandName || "").trim();
+    const rawBrandName = String(value?.brandName || "").trim();
+    const brandName = LEGACY_BRAND_RE.test(rawBrandName) ? DEFAULT_PUBLIC_APPEARANCE.brandName : rawBrandName;
     const brandSlug = normalizeBrandSlug(value?.brandSlug);
-    const authHeroTitle = normalizeAppearanceCopy(value?.authHeroTitle, DEFAULT_PUBLIC_APPEARANCE.authHeroTitle);
-    const authHeroDescription = normalizeAppearanceCopy(value?.authHeroDescription, DEFAULT_PUBLIC_APPEARANCE.authHeroDescription, true);
+    const resolvedBrandName = brandName || DEFAULT_PUBLIC_APPEARANCE.brandName;
+    const authHeroTitle = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.authHeroTitle, DEFAULT_PUBLIC_APPEARANCE.authHeroTitle), resolvedBrandName);
+    const authHeroDescription = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.authHeroDescription, DEFAULT_PUBLIC_APPEARANCE.authHeroDescription, true), resolvedBrandName);
     const customVideo = Boolean(value?.authVideoConfigured);
     const logoUrl = safeAppearanceURL(value?.logoUrl, DEFAULT_PUBLIC_APPEARANCE.logoUrl);
     const darkLogoUrl = safeAppearanceURL(value?.darkLogoUrl, logoUrl);
-    const resolvedBrandName = brandName || DEFAULT_PUBLIC_APPEARANCE.brandName;
-    const seoTitle = normalizeAppearanceCopy(value?.seoTitle, resolvedBrandName);
-    const seoDescription = normalizeAppearanceCopy(value?.seoDescription, `${resolvedBrandName}，面向 AI 影视与短剧创作的工作台。`, true);
-    const seoKeywords = normalizeAppearanceCopy(value?.seoKeywords, "", true);
-    const footerCopyright = normalizeAppearanceCopy(value?.footerCopyright, `© ${new Date().getFullYear()} ${resolvedBrandName}. All rights reserved.`);
+    const seoTitle = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.seoTitle, resolvedBrandName), resolvedBrandName);
+    const seoDescription = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.seoDescription, `${resolvedBrandName}，面向 AI 影视与短剧创作的工作台。`, true), resolvedBrandName);
+    const seoKeywords = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.seoKeywords, "", true), resolvedBrandName);
+    const footerCopyright = sanitizeLegacyBrandCopy(normalizeAppearanceCopy(value?.footerCopyright, `© ${new Date().getFullYear()} ${resolvedBrandName}. All rights reserved.`), resolvedBrandName);
     const icpFilingNumber = normalizeAppearanceCopy(value?.icpFilingNumber, "", true);
     const redeemPurchaseUrl = typeof value?.redeemPurchaseUrl === "string" ? safeAppearanceURL(value.redeemPurchaseUrl, "") : "";
     return {
@@ -143,7 +150,9 @@ export function applyAppearanceMetadata(appearance: PublicAppearance, targetDocu
     setMeta(targetDocument, "name", "twitter:description", appearance.seoDescription);
     const mode = targetDocument.documentElement.classList.contains("dark") ? "dark" : "light";
     setMeta(targetDocument, "name", "theme-color", appearance.activeSkin.tokens[mode].canvas);
-    let favicon = targetDocument.querySelector<HTMLLinkElement>('link[rel~="icon"]');
+    const icons = Array.from(targetDocument.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'));
+    let favicon = icons[0];
+    for (const extra of icons.slice(1)) extra.remove();
     if (!favicon) {
         favicon = targetDocument.createElement("link");
         favicon.rel = "icon";
@@ -194,6 +203,7 @@ function normalizeBrandSlug(value: unknown) {
     const candidate = String(value || "")
         .trim()
         .toLocaleLowerCase();
+    if (candidate === "open-ai-canvas" || candidate === "yingce") return DEFAULT_PUBLIC_APPEARANCE.brandSlug;
     return /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(candidate) ? candidate : DEFAULT_PUBLIC_APPEARANCE.brandSlug;
 }
 

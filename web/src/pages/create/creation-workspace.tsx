@@ -522,6 +522,9 @@ export function CreationComposer(props: ComposerProps) {
                                 const target = props.references.find((item) => item.id === reference.id);
                                 if (target?.attachmentId) props.onReplaceReferenceFiles(target.attachmentId, files);
                             }}
+                            onPasteFiles={(files) => {
+                                if (!interactionBusy) props.onReferenceDrop({ kind: "files", files });
+                            }}
                         />
                     </div>
                     {props.attachments.length ? (

@@ -5,8 +5,10 @@ export const CANVAS_NODES_CLIPBOARD_PREFIX = "open-ai-canvas-nodes:";
 export const CANVAS_NODES_JSON_CLIPBOARD_PREFIX = "open-ai-canvas-nodes-json:";
 export const CANVAS_NODES_CLIPBOARD_CUSTOM_TYPE = "web application/x-open-ai-canvas-nodes";
 
+import { DEFAULT_BRAND_NAME } from "@/lib/site-brand";
+
 export function canvasNodesClipboardPlainText(brandName: string) {
-    return `当前复制的内容只能在${brandName.trim() || "影策"}画布中识别`;
+    return `当前复制的内容只能在${brandName.trim() || DEFAULT_BRAND_NAME}画布中识别`;
 }
 
 export function canvasNodesClipboardMarker(count: number, now = Date.now()) {

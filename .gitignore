@@ -122,3 +122,4 @@ backend/tmp_*
 /yingce-bridge-desktop/node_modules/
 /dist-bridge/
 /release-assets/
+yingce-bridge/yingce-bridge

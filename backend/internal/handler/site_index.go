@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"yingce/backend/internal/auth"
 	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -23,9 +24,9 @@ const (
 	siteMetadataStart = "<!--site-metadata:start-->"
 	siteMetadataEnd   = "<!--site-metadata:end-->"
 
-	defaultSiteBrandName   = "影策"
-	defaultSiteTitle       = "影策"
-	defaultSiteDescription = "影策，面向 AI 影视与短剧创作的工作台。"
+	defaultSiteBrandName   = auth.DefaultBrandName
+	defaultSiteTitle       = auth.DefaultBrandName
+	defaultSiteDescription = auth.DefaultBrandName + "，面向 AI 影视与短剧创作的工作台。"
 	defaultSiteIcon        = "/favicon.ico"
 	defaultSiteTouchIcon   = "/apple-touch-icon.png"
 )
