@@ -55,6 +55,13 @@ func (r *Repository) MutateCreationConversation(userID, id string, fn func(*mode
 	})
 }
 
+// MakeCreationMessageRoom runs under MutateCreationConversation's row lock.
+func (r *Repository) MakeCreationMessageRoom(userID, conversationID string, sequence int64) error {
+	return r.db.Model(&model.CreationConversationMessage{}).
+		Where("user_id = ? AND conversation_id = ? AND sequence >= ?", userID, conversationID, sequence).
+		UpdateColumn("sequence", gorm.Expr("sequence + 1")).Error
+}
+
 func (r *Repository) SaveCreationConversationMessage(row *model.CreationConversationMessage, resources []string) error {
 	if err := r.db.Save(row).Error; err != nil {
 		return err

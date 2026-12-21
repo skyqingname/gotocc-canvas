@@ -206,12 +206,19 @@ func (s *Service) flushBridgeOutboxForDevice(deviceID string) {
 			IssuedAt:  row.CreatedAt,
 			ExpiresAt: row.ExpiresAt,
 		}
-		if hub.Send(deviceID, env) {
-			_ = s.repo.MarkBridgeOutboxDelivered(row.ID, now)
-			// Offer and cancel stay unacked until the device replies or reconciles; permits are marked delivered on send.
-			if row.MessageType == bridge.MsgJobCancel {
-				_ = s.repo.AckBridgeOutbox(row.ID, deviceID, now)
-			}
+		if !hub.Send(deviceID, env) {
+			break
+		}
+	}
+}
+
+// A successful socket write is a delivery attempt. Only a device response
+// or final reconciliation can retire a pending cancellation.
+func (s *Service) BridgeMessageWritten(sess *BridgeSession, env bridge.Envelope) {
+	switch env.Type {
+	case bridge.MsgJobOffer, bridge.MsgJobStartPermit, bridge.MsgJobCancel:
+		if err := s.repo.MarkBridgeOutboxDelivered(env.MessageID, sess.DeviceID, time.Now().UTC()); err != nil {
+			slog.Warn("bridge outbox write accounting failed", "messageId", env.MessageID, "error", err)
 		}
 	}
 }

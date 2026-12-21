@@ -33,6 +33,7 @@ export class CreationHistorySync {
     private cache: Cache = { version: 1, conversations: [], bases: Object.create(null), deleted: [], removedMessages: Object.create(null), conflicts: [] };
     private writes: Promise<unknown> = Promise.resolve();
     private running: Promise<void> | null = null;
+    private readonly deferred = new Map<string, { payload: string; retryAt: number; reason: string }>();
     private again = false;
     private disposed = false;
     private status: HistorySyncStatus = { phase: "local" };
@@ -221,7 +222,19 @@ export class CreationHistorySync {
                     return old && fingerprint(historyMessagePayload(old)) === fingerprint(historyMessagePayload(current)) ? message : current;
                 });
                 const tombstones = new Set(detail.messages.filter((m) => m.deleted).map((m) => m.id));
-                remote.messages.push(...local.messages.filter((m) => !serverIDs.has(m.id) && !tombstones.has(m.id)));
+                // Keep a pending prompt ahead of its answer even when only the answer synced.
+                const missing = local.messages.filter((m) => !serverIDs.has(m.id) && !tombstones.has(m.id));
+                if (missing.length) {
+                    const positions = new Map(local.messages.map((m, i) => [m.id, i]));
+                    const merged: CreationMessage[] = [];
+                    let i = 0;
+                    for (const message of remote.messages) {
+                        const position = positions.get(message.id);
+                        while (position !== undefined && i < missing.length && positions.get(missing[i].id)! < position) merged.push(missing[i++]);
+                        merged.push(message);
+                    }
+                    remote.messages = merged.concat(missing.slice(i));
+                }
             }
             this.cache.conversations = [...this.cache.conversations.filter((item) => item.id !== detail.id), remote].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
         }
@@ -232,8 +245,9 @@ export class CreationHistorySync {
         this.deps.onChange(this.cache.conversations);
         return conflicts.size > 0;
     }
-    sync(): Promise<void> {
+    sync(retryDeferred = false): Promise<void> {
         if (!this.deps.cloud) return Promise.resolve();
+        if (retryDeferred) this.deferred.clear();
         if (this.running) {
             this.again = true;
             return this.running;
@@ -249,6 +263,8 @@ export class CreationHistorySync {
             let failure: string | undefined;
             do {
                 this.again = false;
+                failure = undefined;
+                for (const [key, entry] of this.deferred) if (entry.retryAt <= Date.now()) this.deferred.delete(key);
                 this.assertActive();
                 await this.writes;
                 for (const id of [...this.cache.deleted]) {
@@ -266,10 +282,21 @@ export class CreationHistorySync {
                         const removed = Object.entries(this.cache.removedMessages[source.id] || {}).map(([id, revision]) => ({ id, revision }));
                         const metadataDirty = !base || fingerprint(historyMetadata(source)) !== fingerprint(historyMetadata(base));
                         if (!dirty.length && !removed.length && !metadataDirty) continue;
+                        const before = new Map<string, string>();
+                        let nextKnown: string | undefined;
+                        for (let i = source.messages.length - 1; i >= 0; i--) {
+                            const id = source.messages[i].id;
+                            if (known.has(id)) nextKnown = id;
+                            else if (nextKnown) before.set(id, nextKnown);
+                        }
                         // Bound each request by both count and bytes; partial successes remain durable.
                         let batch: NonNullable<HistoryMutation["messages"]> = [];
                         let bytes = 0;
                         let metadata = metadataDirty ? { ...historyMetadata(source), revision: base?.metadataRevision || 0 } : undefined;
+                        const defer = (message: CreationMessage, reason: string) => {
+                            this.deferred.set(JSON.stringify([source.id, message.id]), { payload: fingerprint(historyMessagePayload(message)), retryAt: Date.now() + 300000, reason });
+                            failure = reason;
+                        };
                         const flush = async () => {
                             if (!batch.length && !metadata) return;
                             this.assertActive();
@@ -280,9 +307,14 @@ export class CreationHistorySync {
                                 acknowledged.title = source.title;
                                 acknowledged.canvasId = source.canvasId;
                             }
+                            const result = await this.deps.api.sync(source.id, { metadata, messages: batch, allowPartial: true });
+                            this.assertActive();
                             const sentIDs = new Set(batch.map((m) => m.id));
+                            for (const id of result.deferredMessageIds || []) {
+                                const message = source.messages.find((m) => m.id === id);
+                                if (message && sentIDs.delete(id)) defer(message, "部分素材暂不可用，相关消息已保留在本机。请检查素材后重试。");
+                            }
                             acknowledged.messages = [...acknowledged.messages.filter((m) => !sentIDs.has(m.id)), ...source.messages.filter((m) => sentIDs.has(m.id))];
-                            const result = await this.deps.api.sync(source.id, { metadata, messages: batch });
                             hadConflict = (await this.apply(result, acknowledged)) || hadConflict;
                             batch = [];
                             bytes = 0;
@@ -290,11 +322,26 @@ export class CreationHistorySync {
                         };
                         for (const message of dirty) {
                             this.assertActive();
-                            const data = await this.deps.prepare(message);
+                            const key = JSON.stringify([source.id, message.id]);
+                            const pending = this.deferred.get(key);
+                            if (pending && pending.payload === fingerprint(historyMessagePayload(message))) {
+                                failure = pending.reason;
+                                continue;
+                            }
+                            this.deferred.delete(key);
+                            let data: Record<string, unknown>;
+                            try {
+                                data = await this.deps.prepare(message);
+                            } catch (error) {
+                                this.assertActive();
+                                if (error instanceof Error && error.name === "AbortError") throw error;
+                                defer(message, "部分素材未能上传，相关消息已保留在本机。请检查文件或网络后重试。");
+                                continue;
+                            }
                             this.assertActive();
                             const size = JSON.stringify(data).length * 3;
                             if (batch.length && (batch.length >= 50 || bytes + size > 1500000)) await flush();
-                            batch.push({ id: message.id, revision: known.get(message.id)?.revision || 0, data });
+                            batch.push({ id: message.id, revision: known.get(message.id)?.revision || 0, beforeId: before.get(message.id), data });
                             bytes += size;
                         }
                         for (const message of removed) {

@@ -2,7 +2,7 @@
 set -eu
 
 VERSION="${YINGCE_BRIDGE_VERSION:-2.0.0-alpha.1}"
-BASE_URL="${YINGCE_BRIDGE_BASE_URL:-https://github.com/ddcat-ai/open-ai-canvas/releases/download/bridge-v${VERSION}}"
+BASE_URL="${YINGCE_BRIDGE_BASE_URL:-https://github.com/skyqingname/gotocc-canvas/releases/download/bridge-v${VERSION}}"
 INSTALL_DIR="${YINGCE_BRIDGE_INSTALL_DIR:-$HOME/.local/bin}"
 
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
@@ -13,6 +13,10 @@ case "$ARCH" in
   *) echo "不支持的 CPU 架构: $ARCH" >&2; exit 1 ;;
 esac
 
+case "${OS}_${ARCH}" in
+  linux_amd64|darwin_amd64|darwin_arm64) ;;
+  *) echo "当前版本未提供 ${OS}_${ARCH} 安装包" >&2; exit 1 ;;
+esac
 ASSET="yingce-bridge_${VERSION}_${OS}_${ARCH}.tar.gz"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -40,4 +44,4 @@ mkdir -p "$INSTALL_DIR"
 tar -xzf "${TMP}/${ASSET}" -C "$TMP"
 install -m 0755 "${TMP}/yingce-bridge" "${INSTALL_DIR}/yingce-bridge"
 echo "安装完成: ${INSTALL_DIR}/yingce-bridge"
-echo "下一步: yingce-bridge login --server <你的影策域名>"
+echo "下一步: ${INSTALL_DIR}/yingce-bridge login --server <画布站点地址>"

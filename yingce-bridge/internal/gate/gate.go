@@ -59,9 +59,10 @@ type Gate struct {
 }
 
 type pendingElevation struct {
-	item  ledger.ElevationItem
-	offer protocol.JobOfferPayload
-	timer *time.Timer
+	item     ledger.ElevationItem
+	offer    protocol.JobOfferPayload
+	timer    *time.Timer
+	lastSent time.Time
 }
 
 func New(homeDir string, l *ledger.Ledger, bootID, daemonID, keystoreStatus string, send OutboundFunc) *Gate {
@@ -327,7 +328,7 @@ func (g *Gate) replayOffer(offer protocol.JobOfferPayload, existing *ledger.Atte
 		if remaining < 1 {
 			remaining = 1
 		}
-		return g.emit(protocol.MsgJobElevationRequired, protocol.JobElevationRequiredPayload{
+		return g.sendElevation(protocol.JobElevationRequiredPayload{
 			JobID:         offer.JobID,
 			AttemptID:     offer.AttemptID,
 			Reason:        existing.ElevationReason,
@@ -480,7 +481,7 @@ func (g *Gate) queueElevation(offer protocol.JobOfferPayload, grant ledger.Local
 	if listener != nil {
 		listener(items)
 	}
-	return g.emit(protocol.MsgJobElevationRequired, protocol.JobElevationRequiredPayload{
+	return g.sendElevation(protocol.JobElevationRequiredPayload{
 		JobID:         offer.JobID,
 		AttemptID:     offer.AttemptID,
 		Reason:        reason,
@@ -488,6 +489,29 @@ func (g *Gate) queueElevation(offer protocol.JobOfferPayload, grant ledger.Local
 		GrantRevision: grant.GrantRevision,
 		ExpiresInSec:  int(protocol.ElevationWaitTimeout.Seconds()),
 	})
+}
+
+// Coalesce duplicates in one delivery burst. A failed write or the next
+// outbox retry can still replay the original prompt with its original expiry.
+func (g *Gate) sendElevation(payload protocol.JobElevationRequiredPayload) error {
+	g.mu.Lock()
+	pending := g.elevations[payload.AttemptID]
+	if pending == nil || time.Since(pending.lastSent) < time.Second {
+		g.mu.Unlock()
+		return nil
+	}
+	sent := time.Now()
+	pending.lastSent = sent
+	g.mu.Unlock()
+	err := g.emit(protocol.MsgJobElevationRequired, payload)
+	if err != nil {
+		g.mu.Lock()
+		if pending.lastSent == sent {
+			pending.lastSent = time.Time{}
+		}
+		g.mu.Unlock()
+	}
+	return err
 }
 
 func summarizeOffer(offer protocol.JobOfferPayload) string {
@@ -744,23 +768,41 @@ func (g *Gate) HandleCancel(env protocol.Envelope) error {
 	if err := json.Unmarshal(env.Payload, &cancelReq); err != nil {
 		return err
 	}
+	rec, err := g.ledger.CancelAttempt(cancelReq.JobID, cancelReq.AttemptID)
+	if err != nil {
+		return err
+	}
+	var listener func([]ledger.ElevationItem)
 	g.mu.Lock()
 	if pending, ok := g.elevations[cancelReq.AttemptID]; ok {
 		delete(g.elevations, cancelReq.AttemptID)
 		pending.timer.Stop()
+		listener = g.onElevation
 	}
+	delete(g.preparedAt, cancelReq.AttemptID)
+	delete(g.overrides, cancelReq.AttemptID)
+	delete(g.transfers, cancelReq.AttemptID)
 	cancelFn := g.running[cancelReq.AttemptID]
 	g.mu.Unlock()
-
-	if rec, err := g.ledger.GetAttempt(cancelReq.AttemptID); err == nil {
-		rec.CancelRequested = true
-		if rec.ExecutionPhase == protocol.PhasePrepared || rec.ExecutionPhase == protocol.PhaseAwaitingLocalElevation {
-			rec.ExecutionPhase = protocol.PhaseCancelled
-		}
-		_ = g.ledger.SaveAttempt(*rec)
-	}
 	if cancelFn != nil {
 		cancelFn()
+	}
+	if listener != nil {
+		listener(g.PendingElevations())
+	}
+	// A permit may have been issued by the server but never delivered. Only a
+	// known pre-start record proves the attempt had no external effects.
+	if rec.ExecutionPhase == protocol.PhaseCancelled && rec.ReceiptDigest == "" && !rec.Acked {
+		receipt := protocol.JobReceiptPayload{
+			JobID: rec.JobID, AttemptID: rec.AttemptID, CallHash: rec.CallHash,
+			Outcome: protocol.PhaseCancelled, CancelStatus: protocol.CancelConfirmed,
+			EffectState: protocol.EffectNoneProven, FinishedAt: time.Now().UTC(),
+		}
+		receipt.ReceiptDigest = protocol.ComputeReceiptDigest(receipt)
+		if err := g.ledger.QueueReceipt(receipt); err != nil {
+			return err
+		}
+		return g.emit(protocol.MsgJobReceipt, receipt)
 	}
 	return nil
 }

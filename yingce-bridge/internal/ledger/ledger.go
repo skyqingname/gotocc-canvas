@@ -284,7 +284,8 @@ func (l *Ledger) SaveAttempt(rec AttemptRecord) error {
 			elevation_reason=excluded.elevation_reason,
 			elevation_detail=excluded.elevation_detail,
 			elevation_expires_at=excluded.elevation_expires_at,
-			updated_at=excluded.updated_at`,
+			updated_at=excluded.updated_at
+		WHERE attempt_journal.cancel_requested = 0`,
 		rec.AttemptID, rec.JobID, rec.Command, rec.CallHash, rec.GrantRevision, rec.PreparedNonce, rec.PermitID,
 		rec.ExecutionPhase, rec.ExternalRef, rec.ReceiptJSON, rec.ReceiptDigest, acked, rec.TimeoutSec,
 		rec.ArgumentsJSON, cancel, rec.ElevationReason, rec.ElevationDetail, exp, time.Now().UTC().Unix(),
@@ -391,6 +392,34 @@ func (l *Ledger) CommitStarting(attemptID, permitID string) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	return n == 1, nil
+}
+
+// CancelAttempt cannot overwrite a concurrently committed receipt. Keep a
+// tombstone if the cancellation arrives before the first offer.
+func (l *Ledger) CancelAttempt(jobID, attemptID string) (*AttemptRecord, error) {
+	if jobID == "" || attemptID == "" {
+		return nil, errors.New("missing cancellation identity")
+	}
+	_, err := l.db.Exec(
+		`INSERT INTO attempt_journal (attempt_id, job_id, command, call_hash, grant_revision, execution_phase, cancel_requested, acked, updated_at)
+		 VALUES (?, ?, '', '', 0, ?, 1, 1, ?)
+		 ON CONFLICT(attempt_id) DO UPDATE SET cancel_requested=1,
+		 execution_phase=CASE WHEN execution_phase IN (?, ?) THEN ? ELSE execution_phase END,
+		 updated_at=excluded.updated_at WHERE attempt_journal.job_id=excluded.job_id`,
+		attemptID, jobID, protocol.PhaseCancelled, time.Now().UTC().Unix(),
+		protocol.PhasePrepared, protocol.PhaseAwaitingLocalElevation, protocol.PhaseCancelled,
+	)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := l.GetAttempt(attemptID)
+	if err != nil {
+		return nil, err
+	}
+	if rec.JobID != jobID {
+		return nil, errors.New("cancellation job mismatch")
+	}
+	return rec, nil
 }
 
 func (l *Ledger) QueueReceipt(receipt protocol.JobReceiptPayload) error {

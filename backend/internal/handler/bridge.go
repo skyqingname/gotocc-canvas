@@ -500,6 +500,7 @@ func RegisterBridgeRoutes(r *gin.RouterGroup, svc *service.Service) {
 				if err != nil {
 					return
 				}
+				svc.BridgeMessageWritten(sess, env)
 			case <-ticker.C:
 				pctx, stop := context.WithTimeout(ctx, 5*time.Second)
 				err := conn.Ping(pctx)

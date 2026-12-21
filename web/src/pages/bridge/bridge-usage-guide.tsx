@@ -172,8 +172,9 @@ export function BridgeUsageGuide({
 
     const skillMarkdown = useMemo(() => buildBridgeSkillMarkdown(origin), [origin]);
     const skillUrl = `${origin}/api/bridge/download/skill.md`;
-    const installShUrl = release?.installScript || `${origin}/bridge/install.sh`;
-    const installPsUrl = release?.windowsScript || `${origin}/bridge/install.ps1`;
+    const installShUrl = release?.installScript;
+    const installPsUrl = release?.windowsScript;
+    const downloadReady = release?.downloadReady && installShUrl && installPsUrl && release.checksumsUrl;
     const artifacts = release?.artifacts ?? [];
     const pick = (plat: string, arch?: string) => artifacts.find((a) => a.platform === plat && (!arch || a.arch === arch));
 
@@ -212,16 +213,14 @@ export function BridgeUsageGuide({
             };
         }
         if (cliOs === "installer") {
-            const winArt = pick("windows", "amd64");
-            const macArt = pick("darwin", "arm64");
             return {
                 title: "桌面安装包下载地址与校验清单",
-                code: `# Windows 64 位安装包 (NSIS .exe)\n${winArt?.url || `${origin}/bridge/releases/Yingce-Bridge-setup.exe`}\n\n# macOS Apple 芯片 (.dmg)\n${macArt?.url || `${origin}/bridge/releases/Yingce-Bridge-arm64.dmg`}\n\n# 校验文件 SHA256SUMS\n${release?.checksumsUrl || `${origin}/bridge/releases/SHA256SUMS`}`,
+                code: [...artifacts.filter((artifact) => artifact.url).map((artifact) => `# ${artifact.label}\n${artifact.url}`), `# 校验文件 SHA256SUMS\n${release?.checksumsUrl}`].join("\n\n"),
             };
         }
         return {
             title: "macOS / Linux 一键安装（自动校验 SHA256）",
-            code: `curl -fsSL ${installShUrl} | sh\n\n# 验证安装\nyingce-bridge --version`,
+            code: `curl -fsSL ${installShUrl} | sh\nexport PATH="$HOME/.local/bin:$PATH"\n\n# 验证安装\nyingce-bridge --version`,
         };
     })();
 
@@ -300,31 +299,34 @@ export function BridgeUsageGuide({
                 </button>
             </div>
 
+            {!downloadReady ? <p role="status">当前版本暂未提供安装包，已绑定设备可继续使用。</p> : release?.unsignedNotice ? <p className="bridge-guide-subtitle">{release.unsignedNotice}</p> : null}
             {mode === "cli" ? (
                 <div className="bridge-guide-stepper">
-                    <GuideStep
-                        id={sid(1)}
-                        index={1}
-                        title="安装 yingce-bridge CLI"
-                        description={
-                            <>
-                                安装单文件可执行程序到 <code>~/.local/bin/yingce-bridge</code>（Windows 为 <code>%LOCALAPPDATA%\YingceBridge\bin</code>），零运行时依赖，自动校验 <code>SHA256SUMS</code>。
-                            </>
-                        }
-                    >
-                        <div className="bridge-segmented" role="tablist" aria-label="系统平台">
-                            <button type="button" role="tab" aria-selected={cliOs === "unix"} className={`bridge-seg-btn is-sm ${cliOs === "unix" ? "is-active" : ""}`} onClick={() => setCliOs("unix")}>
-                                macOS / Linux
-                            </button>
-                            <button type="button" role="tab" aria-selected={cliOs === "windows"} className={`bridge-seg-btn is-sm ${cliOs === "windows" ? "is-active" : ""}`} onClick={() => setCliOs("windows")}>
-                                Windows PowerShell
-                            </button>
-                            <button type="button" role="tab" aria-selected={cliOs === "installer"} className={`bridge-seg-btn is-sm ${cliOs === "installer" ? "is-active" : ""}`} onClick={() => setCliOs("installer")}>
-                                桌面安装包直链
-                            </button>
-                        </div>
-                        <CodeCard title={cliInstallCard.title} code={cliInstallCard.code} cardKey={`cli-install-${cliOs}`} copiedKey={copiedKey} onCopy={handleCopy} />
-                    </GuideStep>
+                    {downloadReady && (
+                        <GuideStep
+                            id={sid(1)}
+                            index={1}
+                            title="安装 yingce-bridge CLI"
+                            description={
+                                <>
+                                    安装单文件可执行程序到 <code>~/.local/bin/yingce-bridge</code>（Windows 为 <code>%LOCALAPPDATA%\YingceBridge\bin</code>），零运行时依赖，自动校验 <code>SHA256SUMS</code>。
+                                </>
+                            }
+                        >
+                            <div className="bridge-segmented" role="tablist" aria-label="系统平台">
+                                <button type="button" role="tab" aria-selected={cliOs === "unix"} className={`bridge-seg-btn is-sm ${cliOs === "unix" ? "is-active" : ""}`} onClick={() => setCliOs("unix")}>
+                                    macOS / Linux
+                                </button>
+                                <button type="button" role="tab" aria-selected={cliOs === "windows"} className={`bridge-seg-btn is-sm ${cliOs === "windows" ? "is-active" : ""}`} onClick={() => setCliOs("windows")}>
+                                    Windows PowerShell
+                                </button>
+                                <button type="button" role="tab" aria-selected={cliOs === "installer"} className={`bridge-seg-btn is-sm ${cliOs === "installer" ? "is-active" : ""}`} onClick={() => setCliOs("installer")}>
+                                    桌面安装包直链
+                                </button>
+                            </div>
+                            <CodeCard title={cliInstallCard.title} code={cliInstallCard.code} cardKey={`cli-install-${cliOs}`} copiedKey={copiedKey} onCopy={handleCopy} />
+                        </GuideStep>
+                    )}
 
                     <GuideStep
                         id={sid(2)}
@@ -385,50 +387,58 @@ export function BridgeUsageGuide({
                 </div>
             ) : (
                 <div className="bridge-guide-stepper">
-                    <GuideStep
-                        id={sid(1)}
-                        index={1}
-                        title="下载并安装 Bridge 桌面客户端"
-                        description={
-                            <>
-                                桌面版内置 <code>yingce-bridge</code> 核心与系统托盘，关闭窗口后仍后台保活；Linux 无头 GPU 算力机请切至一键脚本安装。
-                            </>
-                        }
-                    >
-                        <div className="bridge-segmented" role="tablist" aria-label="桌面系统">
-                            <button type="button" role="tab" aria-selected={desktopOs === "windows"} className={`bridge-seg-btn is-sm ${desktopOs === "windows" ? "is-active" : ""}`} onClick={() => setDesktopOs("windows")}>
-                                Windows (.exe)
-                            </button>
-                            <button type="button" role="tab" aria-selected={desktopOs === "darwin-arm64"} className={`bridge-seg-btn is-sm ${desktopOs === "darwin-arm64" ? "is-active" : ""}`} onClick={() => setDesktopOs("darwin-arm64")}>
-                                macOS Apple 芯片 (.dmg)
-                            </button>
-                            <button type="button" role="tab" aria-selected={desktopOs === "darwin-amd64"} className={`bridge-seg-btn is-sm ${desktopOs === "darwin-amd64" ? "is-active" : ""}`} onClick={() => setDesktopOs("darwin-amd64")}>
-                                macOS Intel (.dmg)
-                            </button>
-                            <button type="button" role="tab" aria-selected={desktopOs === "linux"} className={`bridge-seg-btn is-sm ${desktopOs === "linux" ? "is-active" : ""}`} onClick={() => setDesktopOs("linux")}>
-                                Linux 无头版
-                            </button>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            {selectedArtifact ? (
-                                <Button type="primary" icon={<Download className="size-4" />} href={selectedArtifact.url} target="_blank" rel="noreferrer">
-                                    下载 {selectedArtifact.label}（{selectedArtifact.sizeLabel || selectedArtifact.format}）
-                                </Button>
-                            ) : null}
-                            {release?.checksumsUrl ? (
-                                <Button href={release.checksumsUrl} target="_blank" rel="noreferrer">
-                                    查看 SHA256SUMS
-                                </Button>
-                            ) : null}
-                        </div>
-                        {desktopOs === "windows" ? (
-                            <CodeCard title="Windows PowerShell 备选命令行安装" code={`irm ${installPsUrl} | iex`} cardKey="desk-win-ps" copiedKey={copiedKey} onCopy={handleCopy} />
-                        ) : desktopOs === "linux" ? (
-                            <CodeCard title="Linux 无头算力机一键安装" code={`curl -fsSL ${installShUrl} | sh\nyingce-bridge login --server ${origin} --no-browser\nyingce-bridge start`} cardKey="desk-linux-sh" copiedKey={copiedKey} onCopy={handleCopy} />
-                        ) : (
-                            <CodeCard title="macOS 备选命令行安装" code={`curl -fsSL ${installShUrl} | sh`} cardKey="desk-mac-sh" copiedKey={copiedKey} onCopy={handleCopy} />
-                        )}
-                    </GuideStep>
+                    {downloadReady && (
+                        <GuideStep
+                            id={sid(1)}
+                            index={1}
+                            title="下载并安装 Bridge 桌面客户端"
+                            description={
+                                <>
+                                    桌面版内置 <code>yingce-bridge</code> 核心与系统托盘，关闭窗口后仍后台保活；Linux 无头 GPU 算力机请切至一键脚本安装。
+                                </>
+                            }
+                        >
+                            <div className="bridge-segmented" role="tablist" aria-label="桌面系统">
+                                <button type="button" role="tab" aria-selected={desktopOs === "windows"} className={`bridge-seg-btn is-sm ${desktopOs === "windows" ? "is-active" : ""}`} onClick={() => setDesktopOs("windows")}>
+                                    Windows (.exe)
+                                </button>
+                                <button type="button" role="tab" aria-selected={desktopOs === "darwin-arm64"} className={`bridge-seg-btn is-sm ${desktopOs === "darwin-arm64" ? "is-active" : ""}`} onClick={() => setDesktopOs("darwin-arm64")}>
+                                    macOS Apple 芯片 (.dmg)
+                                </button>
+                                <button type="button" role="tab" aria-selected={desktopOs === "darwin-amd64"} className={`bridge-seg-btn is-sm ${desktopOs === "darwin-amd64" ? "is-active" : ""}`} onClick={() => setDesktopOs("darwin-amd64")}>
+                                    macOS Intel (.dmg)
+                                </button>
+                                <button type="button" role="tab" aria-selected={desktopOs === "linux"} className={`bridge-seg-btn is-sm ${desktopOs === "linux" ? "is-active" : ""}`} onClick={() => setDesktopOs("linux")}>
+                                    Linux 无头版
+                                </button>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {selectedArtifact ? (
+                                    <Button type="primary" icon={<Download className="size-4" />} href={selectedArtifact.url} target="_blank" rel="noreferrer">
+                                        下载 {selectedArtifact.label}（{selectedArtifact.sizeLabel || selectedArtifact.format}）
+                                    </Button>
+                                ) : null}
+                                {release?.checksumsUrl ? (
+                                    <Button href={release.checksumsUrl} target="_blank" rel="noreferrer">
+                                        查看 SHA256SUMS
+                                    </Button>
+                                ) : null}
+                            </div>
+                            {desktopOs === "windows" ? (
+                                <CodeCard title="Windows PowerShell 备选命令行安装" code={`irm ${installPsUrl} | iex`} cardKey="desk-win-ps" copiedKey={copiedKey} onCopy={handleCopy} />
+                            ) : desktopOs === "linux" ? (
+                                <CodeCard
+                                    title="Linux 无头算力机一键安装"
+                                    code={`curl -fsSL ${installShUrl} | sh\nexport PATH="$HOME/.local/bin:$PATH"\nyingce-bridge login --server ${origin} --no-browser\nyingce-bridge start`}
+                                    cardKey="desk-linux-sh"
+                                    copiedKey={copiedKey}
+                                    onCopy={handleCopy}
+                                />
+                            ) : (
+                                <CodeCard title="macOS 备选命令行安装" code={`curl -fsSL ${installShUrl} | sh`} cardKey="desk-mac-sh" copiedKey={copiedKey} onCopy={handleCopy} />
+                            )}
+                        </GuideStep>
+                    )}
 
                     <GuideStep id={sid(2)} index={2} title="双击打开客户端，粘贴站点地址并绑定" description="在客户端「总览与绑定」页粘贴下方服务域名，点击「绑定账号」后会自动打开浏览器确认页，核对公钥指纹即可完成绑定。">
                         <CodeCard title="当前站点地址" code={origin} cardKey="desk-origin" copiedKey={copiedKey} onCopy={handleCopy} />

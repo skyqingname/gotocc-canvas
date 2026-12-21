@@ -66,10 +66,10 @@ func ServeStdio(ctx context.Context, store *identity.Store) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "yingce_apply_canvas_ops",
-		Description: "批量修改指定在线画布（支持 add_node / update_node / connect_nodes / delete_node），带 revision 乐观锁",
+		Description: "先读取最新 revision。add_node 支持 nodeId、nodeType（默认 text）、title、content、position {x,y}、width、height。update_node 使用 nodeId 和 patch，content 会替换原富文本。connect_nodes 需要 fromNodeId、toNodeId。delete_node 需要 nodeId。",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
 		CanvasID         string           `json:"canvasId" jsonschema:"画布 ID"`
-		ExpectedRevision int64            `json:"expectedRevision,omitempty" jsonschema:"读取画布时拿到的 revision"`
+		ExpectedRevision int64            `json:"expectedRevision" jsonschema:"读取画布时拿到的 revision"`
 		Ops              []map[string]any `json:"ops" jsonschema:"画布操作数组（1-25 项）"`
 	}) (*mcp.CallToolResult, any, error) {
 		raw, err := c.do(ctx, http.MethodPost, "/canvases/"+url.PathEscape(args.CanvasID)+"/ops", map[string]any{

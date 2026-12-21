@@ -345,11 +345,17 @@ func (r *Repository) PendingBridgeOutboxDevices(limit int) ([]string, error) {
 	return ids, err
 }
 
-func (r *Repository) MarkBridgeOutboxDelivered(id string, now time.Time) error {
-	return r.db.Model(&model.BridgeControlOutbox{}).Where("id = ?", id).Updates(map[string]any{
+func (r *Repository) MarkBridgeOutboxDelivered(id, deviceID string, now time.Time) error {
+	return r.db.Model(&model.BridgeControlOutbox{}).Where("id = ? AND device_id = ?", id, deviceID).Updates(map[string]any{
 		"delivered_at": now,
 		"attempts":     gorm.Expr("attempts + 1"),
 	}).Error
+}
+
+func (r *Repository) AckBridgeCancel(id, deviceID string, now time.Time) error {
+	return r.db.Model(&model.BridgeControlOutbox{}).
+		Where("id = ? AND device_id = ? AND message_type = ? AND acknowledged_at IS NULL", id, deviceID, bridge.MsgJobCancel).
+		Update("acknowledged_at", now).Error
 }
 
 func (r *Repository) AckBridgeOutbox(id, deviceID string, now time.Time) error {

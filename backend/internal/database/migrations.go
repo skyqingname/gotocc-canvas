@@ -13,7 +13,8 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 130
+const upstreamSchemaVersion int64 = 129
+const CurrentSchemaVersion int64 = upstreamSchemaVersion + 1 // .004 已写入本地 130
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -67,7 +68,7 @@ type migration struct {
 	apply    func(*gorm.DB) error
 }
 
-var schemaMigrations = []migration{
+var schemaMigrations = withLegacyBridgeMigration([]migration{
 	// 44 and 45 are reserved for independent migrations.
 	{version: 1, name: "baseline_gorm_schema", checksum: baselineSchemaChecksum, apply: migrateSchemaV1},
 	{version: 2, name: "schema_migrations_applied_at_index", checksum: schemaMigrationAppliedAtIndexChecksum, apply: migrateSchemaV2},
@@ -512,13 +513,7 @@ var schemaMigrations = []migration{
 		}
 		return tx.AutoMigrate(&model.BridgeArtifact{}, &model.BridgeSessionGrant{})
 	}},
-	{version: 130, name: "yingce_bridge_pending_upload_targets", checksum: "sha256:yingce-bridge-pending-upload-targets-v130-20261221", apply: func(tx *gorm.DB) error {
-		if tx.Migrator().HasColumn(&model.BridgeJob{}, "PendingUploadsJSON") {
-			return nil
-		}
-		return tx.Migrator().AddColumn(&model.BridgeJob{}, "PendingUploadsJSON")
-	}},
-}
+})
 
 func migratePaymentReconciliationBillImport(tx *gorm.DB) error {
 	for _, change := range []struct {

@@ -968,7 +968,7 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 - `bridge_capability_snapshots`：设备上报的脱敏能力与本地 MCP 工具快照。严禁保存绝对路径、环境变量或密钥。
 - `bridge_jobs`：本地执行任务，按 `(user_id, operation_id)` 唯一幂等，分离存储 `execution_phase`、`reconcile_state`、`cancel_intent`、`effect_state` 及越界提权原因（`awaiting_local_elevation`）。
 - `bridge_job_attempts`：单次执行尝试、准备 nonce、启动许可 window（`start_not_after`）、不可变回执摘要与人工核对记录。
-- `bridge_control_outbox`：与状态变更同事务提交的至少一次 WSS 控制投递记录（`job.offer`、`job.start_permit`、`job.cancel`）。
+- `bridge_control_outboxes` 与状态变更同事务提交 `job.offer`、`job.start_permit` 和 `job.cancel`。WebSocket 写出后才记录投递，取消请求留待设备确认或终态核对。
 - `bridge_job_events`：append-only 游标事件流，保存状态迁移、提权、核对与冲突隔离记录，不保存密钥与绝对路径。
 
 ## yingce-bridge M2 跨设备协同扩展（Schema 129）
@@ -979,3 +979,7 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 - `bridge_jobs` 新增 `progress_pct`、`progress_message`、`input_artifacts_json`、`output_artifacts_json`。
 - `bridge_artifacts`：跨设备文件与媒体产物中转元数据（二进制存于 `<dataDir>/bridge-artifacts/<userId>/<id>`，上传使用短期 token 哈希，下载使用 HMAC 签名 URL，校验 SHA-256，上限 256MB）。
 - `bridge_session_grants`：剧目/会话级批授权令牌，限定允许角色/设备、命令集合、最大任务数与到期时间，支持随时撤销。
+
+## GoToCC 画布历史迁移 130
+
+`.004` 已用主序列 130 为 `bridge_jobs` 增加 `pending_uploads_json`。`.005` 保留原有签名和版本，主序列、影策和 GoToCC 序列分别为 130、5、4。后续上游从 130 起按原编号合入，生成本仓库迁移计划时顺延一位。新的自有变更只追加到 `gotocc_schema_migrations`。
