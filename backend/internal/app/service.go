@@ -52,6 +52,7 @@ type Service struct {
 	characterTaskMu          sync.Mutex
 	activeCancels            map[string]context.CancelFunc
 	pendingStorage           map[string]int64
+	taskStorageUsageCache    map[string]taskStorageUsageEntry
 	storageStatusMu          sync.Mutex
 	storageStatusCache       map[string]storageStatusEntry
 	coordinator              *platform.Coordinator
@@ -91,6 +92,7 @@ type Service struct {
 	sms                      *sms.Service
 	canvas                   *canvas.Service
 	canvasRealtime           *canvas.RealtimeHub
+	bridge                   *bridgeHub
 	workbench                *workbench.Service
 	poseLibrary              *poselibrary.Service
 	inspirationFeed          *inspirations.Service
@@ -224,6 +226,8 @@ func (s *Service) StartWorker() {
 	s.startInspirationFeedWorker()
 	s.startConsumptionReportWorker()
 	s.startFeishuFeedbackWorker()
+	s.startDatabaseBackupWorker()
+	s.startBridgeWorker(ctx)
 	go s.syncAgentSessionLimit()
 	s.runWorkerLoop(func(ctx context.Context) {
 		ticker := time.NewTicker(3 * time.Second)

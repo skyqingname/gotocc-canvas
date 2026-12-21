@@ -10,6 +10,7 @@ import { useLocation, useNavigate } from "react-router";
 import { applyAgentPageControl, prepareBrowserFormApproval, type AgentPageControlApplyResult, type PreparedAgentFormAction } from "@/lib/agent-page-controls";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EyeOff, FileText, ImagePlus, MoveDiagonal2, X } from "lucide-react";
+import { DEFAULT_CANVAS_APPEARANCE } from "@/lib/canvas/agent-appearance";
 import { canvasNodeMentionToken } from "@/lib/canvas/canvas-resource-references";
 import { observeCanvasGestureActive } from "@/lib/canvas/canvas-live-viewport";
 import { CANVAS_IMAGE_ASSET_DND_TYPE } from "@/lib/canvas/canvas-asset-dnd";
@@ -29,8 +30,10 @@ import type { CloudAgentChatAttachment } from "./canvas-cloud-agent-attachments"
 import { useAssetStore } from "@/stores/use-asset-store";
 import { saveAs } from "file-saver";
 import { buildAgentDebugExport } from "@/lib/canvas/agent-debug-export";
-import { agentPlanVisible, latestAgentPlanItems, latestAgentPlanTerminal, pendingAgentQuestion } from "@/lib/canvas/cloud-agent-plan";
+import { agentQuestionMode, agentPlanVisible, dismissAgentQuestion, latestAgentPlanItems, latestAgentPlanTerminal, pendingAgentQuestion } from "@/lib/canvas/cloud-agent-plan";
 import { latestAgentMediaBatch } from "@/lib/canvas/cloud-agent-media-batch";
+import { buildAgentMediaResults, sameAgentMediaResults, type AgentMediaResult } from "@/lib/canvas/cloud-agent-media-results";
+import { AgentChoiceQuestionCard } from "./canvas-agent-choice-question-card";
 import { AgentMediaBatchBar } from "./canvas-cloud-agent-media-batch-bar";
 import { emptyAgentContextUsage, presentAgentContextUsage, reduceAgentContextUsage, type AgentContextUsage } from "@/lib/canvas/agent-context-usage";
 import { nanoid } from "nanoid";
@@ -144,6 +147,7 @@ import "./canvas-cloud-agent.css";
 import { appendAgentError, appendUniqueMessage, applyAgentEvent, positiveNumber, type ApprovalState } from "./canvas-cloud-agent-events";
 import { AgentContextRing, AgentConversation, AgentHeader, AgentHistory, AgentLauncher, ComposerControls } from "./canvas-cloud-agent-panel-parts";
 import { ModelPicker } from "@/components/model-picker";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useGlobalAgentStore, type AgentInsertedNode } from "@/stores/use-global-agent-store";
 
 type AgentPanelView = "chat" | "history" | "settings";
@@ -233,6 +237,7 @@ const EMPTY_IDS: string[] = [];
 const CONVERSATION_AUTOSAVE_DELAY_MS = 600;
 const CONVERSATION_AUTOSAVE_MAX_WAIT_MS = 3000;
 const EMPTY_REFERENCES: CanvasResourceReference[] = [];
+const EMPTY_MEDIA_RESULTS: readonly AgentMediaResult[] = [];
 const agentSkillLookupPattern = /@(?!\[)|@\[skill:|(?:^|\s)[/、]/u;
 
 /**
@@ -244,9 +249,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const navigate = useNavigate();
     const currentLocation = useRef({ key: location.key, epoch: 0 });
     if (currentLocation.current.key !== location.key) currentLocation.current = { key: location.key, epoch: currentLocation.current.epoch + 1 };
+    const agentName = useAppearanceStore((state) => state.appearance.canvas?.agentName ?? DEFAULT_CANVAS_APPEARANCE.agentName);
     // 只订阅渲染要用的字段。画布每次选中、拖动或编辑都会重发上下文；订阅整份会让面板和全部消息跟着重渲染。
     // 选中节点只在发送时读取，审批目标节点状态只在有审批时订阅（见 approvalTargetGenerating）。
     const canvasId = useGlobalAgentStore((state) => state.canvas?.canvasId ?? "");
+    const cloudHistoryCanvasId = useGlobalAgentStore((state) => (state.canvas?.hasCloudRevision ? state.canvas.canvasId : undefined));
     const domainProjectId = useGlobalAgentStore((state) => state.canvas?.domainProjectId);
     const nodeCount = useGlobalAgentStore((state) => state.canvas?.nodeCount ?? 0);
     const references = useGlobalAgentStore((state) => state.canvas?.references ?? EMPTY_REFERENCES);
@@ -385,6 +392,14 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const mediaBatch = useMemo(() => latestAgentMediaBatch(messages), [messages]);
     const [dismissedMediaBatchId, setDismissedMediaBatchId] = useState<string | null>(null);
     const pendingQuestion = useMemo(() => pendingAgentQuestion(messages), [messages]);
+    // 结果卡只订阅批次条目对应的节点内容：画布上其他节点的拖动、编辑不会让面板重渲染。
+    const mediaResultsRef = useRef<readonly AgentMediaResult[]>(EMPTY_MEDIA_RESULTS);
+    const mediaResults = useGlobalAgentStore((state) => {
+        const next = buildAgentMediaResults(messages, state.canvas?.canvasNodes);
+        if (sameAgentMediaResults(mediaResultsRef.current, next)) return mediaResultsRef.current;
+        mediaResultsRef.current = next;
+        return next;
+    });
     const [scenePresets, setScenePresets] = useState<SkillPreset[]>([]);
     const [presetApplyingId, setPresetApplyingId] = useState("");
     const presetApplyingRef = useRef<string | null>(null);
@@ -537,6 +552,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const installedSkills = useMemo(() => (canUseSkills ? skills.filter(isRuntimeSkill) : []), [skills, canUseSkills]);
     // 消息和输入框共用的引用表：每次渲染都新建会让全部消息重新解析 Markdown。
     const conversationReferences = useMemo(() => [...references.filter((reference) => canUseSkills || reference.kind !== "skill"), ...buildSkillMentionReferences(installedSkills)], [references, installedSkills, canUseSkills]);
+    // 提问卡和问卷条共用的禁用条件：别处有 Agent 在跑、审批提交中或连接不可用时都不能作答。
+    const questionDisabled = otherAgentRunning || approvalSubmitting || connectionStatus !== "connected";
     const installedSkillIds = useMemo(() => new Set(installedSkills.map((skill) => skill.skillId)), [installedSkills]);
 
     const [createdSkills, setCreatedSkills] = useState<Skill[]>([]);
@@ -1019,7 +1036,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 const cache = conversationSnapshots.current;
                 const selected = cache.find((item) => item.id === cloudLiveState.current.activeConversationId);
                 const selectedId = selected ? cloudAgentConversationServerId(selected) : undefined;
-                const remote = await refreshCloudAgentConversations({ canvasId: canvasId || undefined, observedConversationIds: selectedId ? [selectedId] : [], existing: cache, scope: accountScope, signal: controller.signal });
+                const remote = await refreshCloudAgentConversations({ canvasId: cloudHistoryCanvasId, observedConversationIds: selectedId ? [selectedId] : [], existing: cache, scope: accountScope, signal: controller.signal });
                 if (!active || !accountIsCurrent() || cloudLiveState.current.canvasId !== canvasId) return;
                 const live = cloudLiveState.current;
                 const updates = remote.filter((item) => !cache.includes(item));
@@ -1112,7 +1129,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             window.removeEventListener("online", wake);
             document.removeEventListener("visibilitychange", wake);
         };
-    }, [historyHydrated, pendingHydrated, userId, accountScope, canvasId, cloudRefreshEpoch, observesCloudHistory]);
+    }, [historyHydrated, pendingHydrated, userId, accountScope, canvasId, cloudHistoryCanvasId, cloudRefreshEpoch, observesCloudHistory]);
 
     useEffect(() => {
         if (!historyHydrated || !pendingHydrated || hydratedAccount.current !== `${userId}:${accountScope}`) return;
@@ -3013,6 +3030,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         key={activeConversationId}
                                         theme={theme}
                                         messages={messages}
+                                        mediaResults={mediaResults}
                                         nodeCount={canvasId ? nodeCount : null}
                                         dramaPageLabel={pageContext?.kind === "drama" ? pageLabel : undefined}
                                         workspacePageLabel={pageContext?.kind === "workspace" ? pageLabel : undefined}
@@ -3081,13 +3099,17 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         <AgentMediaBatchBar batch={mediaBatch} theme={theme} onFocusNode={onFocusNode} onDismiss={() => setDismissedMediaBatchId(mediaBatch.batchId)} />
                                     ) : null}
                                     {pendingQuestion ? (
-                                        <AgentQuestionBar
-                                            question={pendingQuestion}
-                                            theme={theme}
-                                            disabled={otherAgentRunning || approvalSubmitting || connectionStatus !== "connected"}
-                                            onAnswer={(label) => void submit(label)}
-                                            onRecordDecision={insertAgentMarkdown ? (record) => insertAgentMarkdown(record.markdown, record.title) : undefined}
-                                        />
+                                        agentQuestionMode(pendingQuestion) === "form" ? (
+                                            <AgentQuestionBar
+                                                question={pendingQuestion}
+                                                theme={theme}
+                                                disabled={questionDisabled}
+                                                onAnswer={(label) => void submit(label)}
+                                                onRecordDecision={insertAgentMarkdown ? (record) => insertAgentMarkdown(record.markdown, record.title) : undefined}
+                                            />
+                                        ) : (
+                                            <AgentChoiceQuestionCard question={pendingQuestion} theme={theme} disabled={questionDisabled} onAnswer={(label) => void submit(label)} onIgnore={() => setMessages((current) => dismissAgentQuestion(current))} />
+                                        )
                                     ) : null}
                                     {historyHydrated && !pendingHydrated ? (
                                         <div className="flex items-center gap-2 px-5 py-2 text-xs" role="status">
@@ -3111,7 +3133,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         running={running}
                                         placeholder={
                                             pageContext?.kind === "workspace"
-                                                ? `问问${pageLabel}怎么用，或告诉小影你要做什么…`
+                                                ? `问问${pageLabel}怎么用，或告诉${agentName}你要做什么…`
                                                 : pageContext?.kind === "drama"
                                                   ? "问制作进度、比较模型，或打开某集剧本…"
                                                   : ["说说你的创作想法", canvasId && "@ 引用节点", canUseSkills && "/ 或 、 引用技能"].filter(Boolean).join("，")

@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { resolveCanvasAppearance, resolveCanvasGridColor, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import { resolveCanvasPointerIntent } from "@/lib/canvas/canvas-selection";
 import { isDiscreteCanvasWheel } from "@/lib/canvas/canvas-wheel";
-import { canvasWheelBelongsToViewport, canvasWheelIntentTarget, createCanvasWheelIntent } from "@/lib/canvas/canvas-wheel-intent";
+import { canvasWheelBelongsToViewport, canvasWheelIntentTarget, createCanvasWheelIntent, isCanvasPopupTarget } from "@/lib/canvas/canvas-wheel-intent";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { applyCanvasLiveViewport, CANVAS_GRID_BLEED, canvasGridMetrics, setCanvasGestureActive, subscribeCanvasViewportPreview } from "@/lib/canvas/canvas-live-viewport";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -20,6 +20,7 @@ type CanvasViewportProps = {
     onCanvasMouseDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
     boxSelectEnabled?: boolean;
     panOverNodes?: boolean;
+    referencePicking?: boolean;
     onCanvasDoubleClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
     onCanvasDeselect?: () => void;
     onContextMenu?: (event: React.MouseEvent) => void;
@@ -31,8 +32,8 @@ type CanvasViewportProps = {
     graphicsLayer?: React.ReactNode;
 };
 
-const CANVAS_WHEEL_IGNORE_SELECTOR = "input,textarea,select,[contenteditable]:not([contenteditable='false']),[data-canvas-no-zoom],[data-canvas-wheel-scroll],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown";
-const CANVAS_POINTER_IGNORE_SELECTOR = "[data-canvas-no-zoom],[data-connection-create-menu],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown";
+const CANVAS_WHEEL_IGNORE_SELECTOR = "input,textarea,select,[contenteditable]:not([contenteditable='false']),[data-canvas-no-zoom],[data-canvas-wheel-scroll]";
+const CANVAS_POINTER_IGNORE_SELECTOR = "[data-canvas-no-zoom],[data-connection-create-menu]";
 const CANVAS_INTERNAL_DRAG_SELECTOR = "[data-canvas-batch-table]";
 const WHEEL_ZOOM_DELTA = 72;
 const TRACKPAD_PINCH_ZOOM_DELTA = 24;
@@ -59,6 +60,7 @@ export function CanvasViewport({
     onCanvasMouseDown,
     boxSelectEnabled = false,
     panOverNodes = false,
+    referencePicking = false,
     onCanvasDoubleClick,
     onCanvasDeselect,
     onContextMenu,
@@ -228,7 +230,7 @@ export function CanvasViewport({
             const container = containerRef.current;
             const target = event.target instanceof Element ? event.target : null;
             if (!container || event.defaultPrevented || !canvasWheelBelongsToViewport(target, container)) return;
-            if (target?.closest(".ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown,[role='dialog'],[role='menu'],[role='listbox'],[data-canvas-resource-mention-menu]")) return;
+            if (isCanvasPopupTarget(target)) return;
 
             const deltaX = wheelDeltaToPixels(event.deltaX, event.deltaMode);
             const deltaY = wheelDeltaToPixels(event.deltaY, event.deltaMode);
@@ -290,8 +292,8 @@ export function CanvasViewport({
     const handlePointerDownCapture = (event: React.PointerEvent<HTMLDivElement>) => {
         if (!interactive || event.pointerType !== "touch") return;
         cancelLongPress();
-        const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest(`${CANVAS_POINTER_IGNORE_SELECTOR},input,textarea,select,button,a[href],[contenteditable='true']`)) return;
+        const target = canvasPointerTarget(event);
+        if (!target || target.closest("input,textarea,select,button,a[href],[contenteditable='true']")) return;
         touchPointsRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
         if (touchPointsRef.current.size < 2) return;
         const [[firstId, first], [secondId, second]] = Array.from(touchPointsRef.current.entries());
@@ -320,10 +322,9 @@ export function CanvasViewport({
         if (!interactive) return;
         // 若浏览器没有派发上一次拖动后的 contextmenu，下一次按下时丢弃过期抑制标记。
         suppressNextContextMenuRef.current = false;
-        const target = event.target instanceof Element ? event.target : null;
-        // AntD 浮层通过 Portal 渲染到节点 DOM 之外；若不统一排除，会被误判为画布空白并捕获指针。
-        if (target?.closest(CANVAS_POINTER_IGNORE_SELECTOR)) return;
-        const isBackgroundClick = panOverNodes || !target?.closest("[data-node-id],[data-connection-id]");
+        const target = canvasPointerTarget(event);
+        if (!target) return;
+        const isBackgroundClick = panOverNodes || !target.closest("[data-node-id],[data-connection-id]");
         const isTouch = event.pointerType === "touch";
 
         const pointerIntent = resolveCanvasPointerIntent({
@@ -338,6 +339,7 @@ export function CanvasViewport({
             spacePressed: spacePressedRef.current,
         });
         if (pointerIntent === "select") {
+            if (referencePicking) return;
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
             onCanvasMouseDown?.(event);
@@ -494,9 +496,7 @@ export function CanvasViewport({
         const handleWheelPointerMove = (event: PointerEvent) => {
             const target = event.target instanceof Element ? event.target : null;
             const belongs = canvasWheelBelongsToViewport(target, container);
-            const promptEditorModal = target?.closest(".canvas-prompt-editor-modal");
-            const popup = target?.closest(".ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown,[role='dialog'],[role='menu'],[role='listbox'],[data-canvas-resource-mention-menu]");
-            const intentTarget = belongs && (!popup || promptEditorModal) ? canvasWheelIntentTarget(target) : null;
+            const intentTarget = belongs ? canvasWheelIntentTarget(target) : null;
             wheelIntentRef.current.move(intentTarget, event, performance.now());
         };
         updateRect();
@@ -517,6 +517,7 @@ export function CanvasViewport({
         <div
             ref={containerRef}
             data-canvas-viewport
+            data-canvas-reference-mode={referencePicking || undefined}
             data-popover-anchor-container
             data-canvas-pan-state={isSpacePressed || !boxSelectEnabled ? "grab" : undefined}
             className={`relative h-full w-full select-none overflow-clip touch-none ${isSpacePressed || !boxSelectEnabled ? "cursor-grab" : "canvas-cursor-select"}`}
@@ -591,6 +592,14 @@ export function CanvasViewport({
             {isPanning ? <div aria-hidden className="absolute inset-0 z-[var(--z-canvas-overlay)] cursor-grabbing" /> : null}
         </div>
     );
+}
+
+function canvasPointerTarget(event: React.PointerEvent<HTMLDivElement>) {
+    const target = event.target;
+    // React Portal 的事件仍会沿组件树冒泡，不能让视口捕获画布外的指针。
+    if (!(target instanceof Element) || !event.currentTarget.contains(target)) return null;
+    if (isCanvasPopupTarget(target) || target.closest(CANVAS_POINTER_IGNORE_SELECTOR)) return null;
+    return target;
 }
 
 function isCanvasInternalDragEvent(event: React.DragEvent<HTMLDivElement>) {
