@@ -16,6 +16,7 @@ import { cinematicStoryboardColumns, storyboardRowsFromTask } from "@/lib/canvas
 import { generationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import { generationFailureMetadata } from "@/lib/generation-error";
+import { captureUserSession, isUserSessionInvalidated } from "@/lib/user-scope";
 import { runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
 import { hasRemoteUserDataSyncSession } from "@/services/user-data-sync";
 import { attachNodeEffectKey } from "@/services/generation-task-materializer";
@@ -40,6 +41,11 @@ type UseCanvasGenerationOptions = {
 const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
 const NODE_STATUS_ERROR = "error" as const;
+
+function needsMediaRecheck(node: CanvasNodeData): node is CanvasNodeData & { metadata: { taskId: string } } {
+    const metadata = node.metadata;
+    return Boolean(metadata?.status === NODE_STATUS_ERROR && metadata.taskCanRecoverMedia && metadata.taskId && !metadata.isBatchRoot && !metadata.experimentalLayerPlan && !metadata.resourceReloadAvailable);
+}
 
 export function subscribeCanvasGenerationRecoveryTasks(ids: readonly string[], listener: (task: GenerationTask) => void, subscribe: (ids: readonly string[], listener: (task: GenerationTask) => void) => () => void = subscribeGenerationTasks) {
     return subscribe(Array.from(new Set(ids)), listener);
@@ -618,6 +624,56 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             void coordinator.abortAndDrain();
         };
     }, [message, projectId, projectLoaded, recoverInterruptedGenerationTasks]);
+
+    // 失败终态会结束常规订阅。管理员或其他设备随后恢复保存时，只查原任务，
+    // 不调用恢复、重试或生成接口。每次只轮询一个节点，避免大量旧失败同时发请求。
+    const hasFailedMedia = nodes.some(needsMediaRecheck);
+    useEffect(() => {
+        if (!projectLoaded || !projectId || !hasFailedMedia || isUserSessionInvalidated()) return;
+        const controller = new AbortController();
+        const signal = AbortSignal.any([controller.signal, captureUserSession().signal]);
+        const applied = new Set<string>();
+        let cursor = 0;
+        let checking = false;
+        const check = async () => {
+            if (signal.aborted || checking || document.hidden || !navigator.onLine) return;
+            const candidates = nodesRef.current.filter(needsMediaRecheck).filter((node) => !applied.has(node.metadata.taskId));
+            if (!candidates.length) return;
+            const candidate = candidates[cursor++ % candidates.length];
+            const taskId = candidate.metadata.taskId;
+            const busy = () => recoveringTaskIdsRef.current.has(taskId) || generationRequestsRef.current.has(candidate.id);
+            if (busy()) return;
+            checking = true;
+            try {
+                const task = await queryGenerationTask(taskId, { signal });
+                if (signal.aborted || busy() || task.id !== taskId || task.projectId !== projectId || !generationTaskCanReloadResource(task)) return;
+                const nodeId = generationTaskNodeId(task);
+                if (nodeId && nodeId !== candidate.id) return;
+                const live = nodesRef.current.find((node) => node.id === candidate.id);
+                if (!live || live.metadata?.taskId !== taskId || !needsMediaRecheck(live)) return;
+                recoveringTaskIdsRef.current.add(taskId);
+                try {
+                    await applyGenerationTaskResult(live.id, task);
+                    applied.add(taskId);
+                } finally {
+                    recoveringTaskIdsRef.current.delete(taskId);
+                }
+            } catch {
+                // 查询中断保留原节点，等待下轮。回填失败由 applyGenerationTaskResult 提供重新获取入口。
+            } finally {
+                checking = false;
+            }
+        };
+        const timer = window.setInterval(check, 30_000);
+        window.addEventListener("online", check);
+        document.addEventListener("visibilitychange", check);
+        return () => {
+            controller.abort();
+            window.clearInterval(timer);
+            window.removeEventListener("online", check);
+            document.removeEventListener("visibilitychange", check);
+        };
+    }, [applyGenerationTaskResult, hasFailedMedia, nodesRef, projectId, projectLoaded]);
 
     useEffect(
         () => () => {
