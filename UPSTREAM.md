@@ -55,6 +55,7 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | GC-10 | 作品保存恢复与本地连接可靠性修复：已落盘视频登记失败可幂等恢复，桥接批授权与排队上传目标持久化，MCP 画布写入、回执摘要、重投递和节点删除连线保持一致 | backend/internal/app/task_media_recovery.go、backend/internal/app/bridge_jobs.go、backend/internal/app/bridge_mcp_proxy.go、backend/internal/app/bridge_session_grants.go、backend/internal/repository/bridge.go、yingce-bridge/internal/gate/、yingce-bridge/internal/ledger/ | v1.9.2-custom.004 |
 | GC-11 | 创作历史部分同步、技能费关联查询、迁移 130 兼容与旧版回退检查，Bridge 画布操作、取消确认和自有安装包发行 | `backend/internal/`、`web/src/`、`yingce-bridge/`、`scripts/bridge/`、`.github/workflows/bridge-release.yml` | `v1.9.2-custom.005` |
 | GC-12 | 生成作品下载断流后按强 ETag 续传，跨域跳转剥离渠道凭据，原任务加密检查点保存续传位置。已打开的画布自动接回后台恢复的作品 | `backend/internal/app/task_media_{download,recovery,storage}.go`、`web/src/pages/canvas/use-canvas-generation.ts` | `v1.9.2-custom.006` |
+| GC-13 | 按渠道和 HTTPS 存储主机限定下载备用线路，直连中断后经本地 SOCKS5 套接字续传，连接故障可回落 | `backend/internal/app/task_media_download.go`、`backend/internal/app/task_media_fallback_gotocc.go`、`backend/internal/outbound/media_socks_gotocc.go` | `v1.9.2-custom.007` |
 
 ## 发行对应
 
@@ -66,3 +67,4 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | `v1.9.2-custom.004` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-21 发布，`3e8b65b5` |
 | `v1.9.2-custom.005` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-21 发布 |
 | `v1.9.2-custom.006` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-25 发布 |
+| `v1.9.2-custom.007` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-25 发布 |

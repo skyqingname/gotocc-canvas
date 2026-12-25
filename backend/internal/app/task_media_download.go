@@ -124,6 +124,7 @@ func (s *Service) downloadTaskMediaResumable(ctx context.Context, config provide
 		return "", "", nil, err
 	}
 	client := providerRequestClient(mediaDownloadMaxDuration, proxyURL, "download")
+	route := s.attachMediaFallback(ctx, client, config.ChannelID, proxyURL)
 	// 渠道 307 到对象存储时仍由原客户端检查目标并清空跨域凭据。
 	// 只重建下载器自己生成的范围头，不从渠道的自定义头复制任何字段。
 	redirect := client.CheckRedirect
@@ -140,9 +141,19 @@ func (s *Service) downloadTaskMediaResumable(ctx context.Context, config provide
 	restarted := false
 	for attempt := 0; ; attempt++ {
 		before := d.Offset
+		if route != nil {
+			route.matched = false
+		}
 		err = d.fetch(ctx, client, config, url, proxyURL)
 		if err == nil {
 			return d.Name, d.mime, nil, nil
+		}
+		// 切换出口也计入本轮重连上限。没有可校验断点时必须从零开始。
+		if route != nil && attempt < mediaDownloadReconnects && ctx.Err() == nil && route.switchAfter(err, d.Offset) {
+			if !d.resumable() {
+				d.discard()
+			}
+			continue
 		}
 		if errors.Is(err, errMediaRangeMismatch) {
 			d.discard()
