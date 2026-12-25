@@ -9,7 +9,6 @@ import (
 	"image"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,8 +24,7 @@ const mediaStagingTTL = 24 * time.Hour
 var errMediaStagingFull = errors.New("作品暂存空间不足")
 
 // 单次结果下载的时限：上游慢但一直在传输时允许跑完，长时间收不到任何字节才判定卡住。
-// 原来的固定 3 分钟总时限会让慢速结果服务器上的大图永远下载不完——每次重试都从零开始，
-// 又在差不多同一位置超时。总时限仍有上限，避免一个下载长期占住有限的保存并发槽位。
+// 同一轮内的所有续传请求共用总时限，避免一个下载长期占住有限的保存并发槽位。
 var (
 	mediaDownloadMaxDuration  = 15 * time.Minute
 	mediaDownloadStallTimeout = 90 * time.Second
@@ -39,12 +37,13 @@ var errMediaDownloadStalled = fmt.Errorf("结果下载长时间没有进度：%w
 type mediaDownloadProgress struct {
 	reader io.Reader
 	stall  *time.Timer
+	idle   time.Duration
 }
 
 func (p mediaDownloadProgress) Read(buffer []byte) (int, error) {
 	n, err := p.reader.Read(buffer)
 	if n > 0 {
-		p.stall.Reset(mediaDownloadStallTimeout)
+		p.stall.Reset(p.idle)
 	}
 	return n, err
 }
@@ -58,13 +57,17 @@ func mediaDownloadError(ctx context.Context, err error) error {
 	return err
 }
 
-// mediaDownloadLogError 是写进请求明细的脱敏原因：不含地址与签名，只区分卡住、超时与其他失败。
+// 只记录下载的失败类别，不写入地址、签名或底层网络错误原文。
 func mediaDownloadLogError(err error) error {
 	switch {
 	case errors.Is(err, errMediaDownloadStalled):
 		return errors.New("结果下载长时间没有进度")
 	case errors.Is(err, context.DeadlineExceeded):
 		return errors.New("结果下载超时")
+	case errors.Is(err, errMediaDownloadInterrupted):
+		return errMediaDownloadInterrupted
+	case errors.Is(err, errMediaRangeMismatch):
+		return errMediaRangeMismatch
 	default:
 		return errors.New("结果下载失败")
 	}
@@ -152,123 +155,6 @@ func (s *Service) stageInlineMedia(data []byte) (string, error) {
 		return "", err
 	}
 	return filepath.Base(file.Name()), nil
-}
-
-func (s *Service) downloadTaskMedia(ctx context.Context, config providerConfig, url, mode string) (name, mimeType string, err error) {
-	url, err = resolveProtocolMediaURL(config.BaseURL, url)
-	if err != nil {
-		return "", "", err
-	}
-	policy, err := s.RuntimePolicy()
-	if err != nil {
-		return "", "", err
-	}
-	limit := min(megabytes(policy.Resource.GeneratedFileMB), mediaStagingBudget)
-	deadlineCtx, cancelDeadline := context.WithTimeout(withProviderRequestKind(ctx, "download"), mediaDownloadMaxDuration)
-	defer cancelDeadline()
-	downloadCtx, cancelStalled := context.WithCancelCause(deadlineCtx)
-	defer cancelStalled(nil)
-	stall := time.AfterFunc(mediaDownloadStallTimeout, func() { cancelStalled(errMediaDownloadStalled) })
-	defer stall.Stop()
-	req, err := http.NewRequestWithContext(downloadCtx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", "", err
-	}
-	started := time.Now()
-	statusCode := 0
-	defer func() {
-		// Signed paths and net/url errors can contain bearer credentials. Keep
-		// the real error for retry classification, never in request logs.
-		logged := req.Clone(req.Context())
-		redactedURL := *req.URL
-		redactedURL.Path, redactedURL.RawPath, redactedURL.RawQuery, redactedURL.Fragment = "/task-media", "", "", ""
-		redactedURL.User = nil
-		logged.URL = &redactedURL
-		var safeErr error
-		if err != nil {
-			safeErr = mediaDownloadLogError(err)
-		}
-		recordProviderRequest(logged, started, statusCode, nil, safeErr)
-	}()
-	// 结果文件可能托管在渠道同域（sameProviderOrigin 时还带渠道鉴权），
-	// 渠道配置了出站代理时下载必须走同一代理，否则配代理渠道的结果无法取回。
-	proxyURL := ""
-	if metadata, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext); ok {
-		proxyURL = metadata.ProxyURL
-	}
-	if strings.TrimSpace(proxyURL) == "" && strings.TrimSpace(config.ChannelID) != "" {
-		if ch, err := s.repo.SystemChannel(config.ChannelID); err == nil {
-			proxyURL = ch.ProxyURL
-		}
-	}
-	if _, err = ValidateOutboundURLWithProxy(url, proxyURL); err != nil {
-		return "", "", err
-	}
-	if sameProviderOrigin(config.BaseURL, url) {
-		applyProviderAuth(req, config)
-		ApplyOutboundHeaders(req, config.Headers)
-	}
-	ApplyDefaultOutboundHeaders(req)
-	// 客户端总时限与上下文一致；真正决定何时放弃的是停滞看门狗。
-	response, err := providerRequestClient(mediaDownloadMaxDuration, proxyURL, "download").Do(req)
-	if err != nil {
-		return "", "", mediaDownloadError(downloadCtx, err)
-	}
-	defer response.Body.Close()
-	statusCode = response.StatusCode
-	if statusCode < 200 || statusCode >= 300 {
-		return "", "", providerHTTPError{StatusCode: statusCode, Status: response.Status, RetryAfter: parseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
-	}
-	if response.ContentLength > limit {
-		return "", "", errors.New("生成文件超过大小限制")
-	}
-	if response.ContentLength > 0 {
-		limit = response.ContentLength
-	}
-	file, err := s.newMediaTemp(limit)
-	if err != nil {
-		return "", "", err
-	}
-	defer func() {
-		_ = file.Close()
-		if err != nil {
-			_ = os.Remove(file.Name())
-		}
-	}()
-	size, err := io.Copy(file, io.LimitReader(mediaDownloadProgress{reader: response.Body, stall: stall}, limit+1))
-	if err != nil {
-		return "", "", mediaDownloadError(downloadCtx, err)
-	}
-	if size == 0 || size > limit {
-		return "", "", errors.New("生成文件为空或超过大小限制")
-	}
-	if response.ContentLength >= 0 && size != response.ContentLength {
-		return "", "", io.ErrUnexpectedEOF
-	}
-	if err = file.Truncate(size); err != nil {
-		return "", "", err
-	}
-	if _, err = file.Seek(0, io.SeekStart); err != nil {
-		return "", "", err
-	}
-	head := make([]byte, min(size, 512))
-	if _, err = io.ReadFull(file, head); err != nil {
-		return "", "", err
-	}
-	mimeType = normalizedMediaMimeType(response.Header.Get("Content-Type"), head)
-	if mode == "audio" && mimeType == "application/ogg" {
-		mimeType = "audio/ogg"
-	}
-	if !strings.HasPrefix(mimeType, mode+"/") {
-		return "", "", errors.New("上游返回的内容不是有效的" + mode + "媒体")
-	}
-	if err = file.Sync(); err != nil {
-		return "", "", err
-	}
-	if err = file.Close(); err != nil {
-		return "", "", err
-	}
-	return filepath.Base(file.Name()), mimeType, nil
 }
 
 func mediaUploadKey(taskID string, index int) *string {

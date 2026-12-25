@@ -37,6 +37,7 @@ const (
 
 type mediaCheckpointItem struct {
 	Reference  protocol.MediaReference `json:"reference"`
+	Partial    *mediaDownloadPartial   `json:"partial,omitempty"`
 	TempName   string                  `json:"tempName,omitempty"`
 	MIMEType   string                  `json:"mimeType,omitempty"`
 	ResourceID string                  `json:"resourceId,omitempty"`
@@ -218,15 +219,25 @@ func (s *Service) materializeTaskMedia(ctx context.Context, task *model.Task, co
 				if item.Reference.URL == "" {
 					return nil, &mediaRecoveryError{stage: "download", cause: errors.New("暂存结果已过期且上游没有可重新下载的地址")}
 				}
-				if err := s.saveMediaCheckpoint(task, checkpoint, "download"); err != nil {
-					return nil, err
-				}
 				config, err = s.resolveProviderConfig(config, task)
 				if err != nil {
 					return nil, &mediaRecoveryError{stage: "download", cause: err}
 				}
-				item.TempName, item.MIMEType, err = s.downloadTaskMedia(ctx, config, item.Reference.URL, checkpoint.Mode)
+				// 先在租约保护下领取断点。旧 worker 即使稍后失去租约，新 worker
+				// 也不会同时写同一个文件。只有关闭并同步后的断点才交回队列。
+				partial := item.Partial
+				item.Partial = nil
+				if err := s.saveMediaCheckpoint(task, checkpoint, "download"); err != nil {
+					return nil, err
+				}
+				item.TempName, item.MIMEType, item.Partial, err = s.downloadTaskMediaResumable(ctx, config, item.Reference.URL, checkpoint.Mode, partial)
 				if err != nil {
+					if item.Partial != nil {
+						if saveErr := s.saveMediaCheckpoint(task, checkpoint, "download"); saveErr != nil {
+							_ = os.Remove(s.mediaTempPath(item.Partial.Name))
+							return nil, saveErr
+						}
+					}
 					return nil, &mediaRecoveryError{stage: "download", retryable: retryableMediaRecovery(err), cause: err}
 				}
 				path = s.mediaTempPath(item.TempName)
@@ -298,7 +309,7 @@ func (s *Service) materializeTaskMedia(ctx context.Context, task *model.Task, co
 var errMediaRecoveryBusy = errors.New("作品保存并发已满")
 
 func retryableMediaRecovery(err error) bool {
-	if errors.Is(err, errMediaStagingFull) {
+	if errors.Is(err, errMediaStagingFull) || errors.Is(err, errMediaDownloadInterrupted) {
 		return true
 	}
 	// 作品暂停、租约轮换等会取消 worker context；上游已出图时必须重试下载，不能当成不可恢复失败。
@@ -349,8 +360,19 @@ func (s *Service) handleMediaRecoveryFailure(task *model.Task, cause error) erro
 			}
 			return s.repo.DeferRunningTaskForProviderPoll(task.ID, task.LeaseOwner, "作品已生成，保存遇到问题，正在自动恢复", delay)
 		}
+		// 已结束的任务不能长期占满暂存预算。只清理未下载完的文件，保留完整作品。
+		var discarded []string
+		for i := range checkpoint.Items {
+			if partial := checkpoint.Items[i].Partial; partial != nil {
+				discarded = append(discarded, partial.Name)
+				checkpoint.Items[i].Partial = nil
+			}
+		}
 		if err := s.saveMediaCheckpoint(task, checkpoint, failure.stage); err != nil {
 			return err
+		}
+		for _, name := range discarded {
+			_ = os.Remove(s.mediaTempPath(name))
 		}
 	}
 	// Billing belongs to the original generation. A delivery failure cannot refund
