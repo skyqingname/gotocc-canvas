@@ -41,7 +41,13 @@ func Canonicalize(raw []byte) ([]byte, bool, error) {
 	}
 	var connections []map[string]json.RawMessage
 	connectionsRead := false
-	changed := false
+	edges, changed, err := WebConnections(doc["connections"])
+	if err != nil {
+		return nil, false, fmt.Errorf("画布连线无效：%w", err)
+	}
+	if changed {
+		doc["connections"] = edges
+	}
 	for _, node := range nodes {
 		kind := stringField(node["type"])
 		format := "plain"

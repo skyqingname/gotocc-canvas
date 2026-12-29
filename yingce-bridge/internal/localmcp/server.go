@@ -66,7 +66,7 @@ func ServeStdio(ctx context.Context, store *identity.Store) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "yingce_apply_canvas_ops",
-		Description: "先读取最新 revision。add_node 支持 nodeId、nodeType（默认 text）、title、content、position {x,y}、width、height。update_node 使用 nodeId 和 patch，content 会替换原富文本。connect_nodes 需要 fromNodeId、toNodeId。delete_node 需要 nodeId。",
+		Description: "先读取最新 revision。add_node 支持 nodeId、nodeType（默认 text）、title、content、assetId 或 resourceId（当前账号已入库素材）、position {x,y}、width、height。update_node 使用 nodeId 和 patch，content 会替换原富文本，prompt 修改生成提示词。connect_nodes 需要 fromNodeId、toNodeId，已有连线重复提交不增加版本。delete_node 需要 nodeId。",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
 		CanvasID         string           `json:"canvasId" jsonschema:"画布 ID"`
 		ExpectedRevision int64            `json:"expectedRevision" jsonschema:"读取画布时拿到的 revision"`
