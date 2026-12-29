@@ -1,8 +1,16 @@
+GoToCC Canvas
+
+GoToCC Canvas changes are distributed under the Apache License, Version 2.0
+(see LICENSE). They include changes to canvas synchronization, task recovery,
+Bridge integration and the image creation assistant. The upstream material
+and third-party components retain their original copyright and license terms.
+
 Open AI Canvas
 Copyright (C) 2026 ddcat and contributors
 
-This project is licensed under the MIT License.
-The complete license text is provided in LICENSE.
+The inherited Open AI Canvas code and MIT-licensed changes adapted from
+ddcat-ai/open-ai-canvas pull requests 1260, 1261, 1262 and 1121 retain the
+MIT License. The complete upstream grant and notice are in LICENSES/MIT.txt.
 
 The 3D World Engine component, also referred to in this repository as the world engine or 3D previs stage, is copyrighted by 上海造梦星辰数字科技有限公司 and licensed under the MIT License.
 
