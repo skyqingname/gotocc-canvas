@@ -218,3 +218,14 @@ func (r *Repository) DeleteCanvasProject(userID string, id string) error {
 		return nil
 	})
 }
+
+// CanvasAssetForResource selects only a current, non-archived library entry.
+func (r *Repository) CanvasAssetForResource(userID, resourceID string) (*model.Asset, error) {
+	filter := `CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.data.storageKey') END = ?`
+	if r.db.Dialector.Name() == "postgres" {
+		filter = `CASE WHEN pg_input_is_valid(payload_json, 'jsonb') THEN payload_json::jsonb #>> '{data,storageKey}' END = ?`
+	}
+	var asset model.Asset
+	err := r.db.Where("user_id = ? AND status <> ? AND kind IN ?", userID, model.AssetVersionStatusArchived, []string{"image", "video", "audio"}).Where(filter, "resource:"+resourceID).Order("updated_at DESC, id DESC").First(&asset).Error
+	return &asset, err
+}

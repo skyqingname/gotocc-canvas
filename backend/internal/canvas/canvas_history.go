@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"yingce/backend/internal/assets"
+	"yingce/backend/internal/canvas/document"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -248,6 +249,12 @@ func canvasProjectPayload(project model.CanvasProject) (json.RawMessage, error) 
 		var value json.RawMessage
 		if err := decoder.Decode(&value); err != nil {
 			return nil, err
+		}
+		if key == "connections" {
+			value, _, err = document.WebConnections(value)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if replacement, exists := replacements[key]; exists {
 			if _, duplicate := written[key]; duplicate {

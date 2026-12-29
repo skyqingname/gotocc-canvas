@@ -288,17 +288,14 @@ func (r *Repository) UpdateTaskExecutionDiagnostic(userID, taskID, diagnosticJSO
 	return nil
 }
 
-func (r *Repository) CancelTaskIfStatus(userID string, id string, expected model.TaskStatus, now time.Time, intents ...model.TaskCancellationIntent) (bool, error) {
-	query := r.db.Model(&model.Task{}).Where("id = ? AND user_id = ? AND status = ?", id, userID, expected)
-	return cancelTask(query, now, intents...)
-}
-
 func (r *Repository) CancelQueuedTaskIfCurrent(task *model.Task, now time.Time, intent model.TaskCancellationIntent) (bool, error) {
-	query := r.db.Model(&model.Task{}).Where("id = ? AND user_id = ? AND status = ? AND updated_at = ?", task.ID, task.UserID, model.TaskStatusQueued, task.UpdatedAt)
-	return cancelTask(query, now, intent)
+	if task.Status != model.TaskStatusQueued {
+		return false, nil
+	}
+	return r.CancelTaskIfStatus(task, now, intent)
 }
 
-func cancelTask(query *gorm.DB, now time.Time, intents ...model.TaskCancellationIntent) (bool, error) {
+func (r *Repository) CancelTaskIfStatus(task *model.Task, now time.Time, intents ...model.TaskCancellationIntent) (bool, error) {
 	updates := map[string]any{
 		"status": model.TaskStatusCancelled, "stage": "任务已取消", "error": "任务已取消", "completed_at": &now,
 		"lease_owner": "", "lease_expires_at": nil, "updated_at": now,
@@ -311,6 +308,22 @@ func cancelTask(query *gorm.DB, now time.Time, intents ...model.TaskCancellation
 		}
 		updates["cancellation_source"], updates["cancellation_actor_id"], updates["cancellation_requested_at"] = intent.Source, intent.ActorID, intent.RequestedAt
 		updates["execution_diagnostic_json"] = string(diagnostic)
+	}
+	query := r.db.Model(&model.Task{}).
+		Where("id = ? AND user_id = ? AND status = ?", task.ID, task.UserID, task.Status).
+		Where("COALESCE(route_run, 0) = ? AND COALESCE(billing_order_id, '') = ?", task.RouteRun, task.BillingOrderID)
+	if task.Status == model.TaskStatusQueued {
+		query = query.Where("updated_at = ?", task.UpdatedAt)
+	}
+	if len(intents) > 0 && intents[0].Source == model.TaskCancellationUserRequest {
+		// A worker can advance the same running task after the initial read.
+		query = query.Where("COALESCE(stage, '') = ? AND COALESCE(media_stage, '') = '' AND COALESCE(provider_request_id, '') = ''", task.Stage).
+			Where("COALESCE(poll_stage, '') NOT IN ?", []string{"accepted", "poll"}).
+			Where("NOT EXISTS (SELECT 1 FROM route_attempts WHERE task_id = tasks.id AND route_run = ? AND dispatch_state IN ?)", task.RouteRun, []string{"accepted", "submission_unknown"}).
+			Where("NOT EXISTS (SELECT 1 FROM billing_orders b WHERE b.id = tasks.billing_order_id AND b.task_id = tasks.id AND TRIM(b.provider_request_id) <> '')").
+			Where(`NOT EXISTS (SELECT 1 FROM api_call_logs l WHERE l.task_id = tasks.id AND l.user_id = tasks.user_id
+				AND l.request_kind = 'create' AND l.billing_order_id <> '' AND l.billing_order_id = tasks.billing_order_id
+				AND (TRIM(l.provider_request_id) <> '' OR l.status = ?))`, model.ApiCallStatusSucceeded)
 	}
 	result := query.Updates(updates)
 	return result.RowsAffected == 1, result.Error
@@ -401,19 +414,40 @@ func (r *Repository) Tasks(userID string, limit int, projectID string, activeOnl
 }
 
 func (r *Repository) TasksWithWorkbenchKind(userID string, limit int, projectID string, activeOnly bool, workbenchKind string) ([]model.Task, error) {
-	var tasks []model.Task
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	query := r.db.Select("id", "project_id", "type", "workbench_kind", "status", "stage", "media_stage", "media_recovery_json", "progress", "prompt", "operation", "provider", "model", "input_json", "result_json", "error", "billing_order_id", "provider_request_id", "provider_cancel_status", "provider_cancel_error", "provider_cancel_attempts", "provider_cancel_requested_at", "provider_cancelled_at", "provider_cancel_next_check_at", "attempts", "started_at", "completed_at", "created_at", "updated_at", "agent_run_id", "generation_id", "approval_id", "authorized_charge_microcredits", "execution_diagnostic_json", "cancellation_source", "cancellation_actor_id", "cancellation_requested_at").
+	return r.TaskHistoryRows(userID, TaskHistoryQuery{Limit: limit, ProjectID: projectID, ActiveOnly: activeOnly, WorkbenchKind: workbenchKind})
+}
+
+type TaskHistoryCursor struct {
+	CreatedAt time.Time `json:"createdAt"`
+	ID        string    `json:"id"`
+}
+
+type TaskHistoryQuery struct {
+	Limit            int
+	ProjectID        string
+	ActiveOnly       bool
+	WorkbenchKind    string
+	VideoResultsOnly bool
+	Before           *TaskHistoryCursor
+}
+
+func (r *Repository) TaskHistoryRows(userID string, options TaskHistoryQuery) ([]model.Task, error) {
+	var tasks []model.Task
+	query := r.db.Select("id", "user_id", "route_run", "logical_model_id", "project_id", "type", "workbench_kind", "status", "stage", "media_stage", "media_recovery_json", "progress", "prompt", "operation", "provider", "model", "input_json", "result_json", "error", "billing_order_id", "provider_request_id", "poll_stage", "provider_cancel_status", "provider_cancel_error", "provider_cancel_attempts", "provider_cancel_requested_at", "provider_cancelled_at", "provider_cancel_next_check_at", "attempts", "started_at", "completed_at", "created_at", "updated_at", "agent_run_id", "generation_id", "approval_id", "authorized_charge_microcredits", "execution_diagnostic_json", "cancellation_source", "cancellation_actor_id", "cancellation_requested_at").
 		Where("user_id = ?", userID)
-	if strings.TrimSpace(projectID) != "" {
-		query = query.Where("project_id = ?", strings.TrimSpace(projectID))
+	if projectID := strings.TrimSpace(options.ProjectID); projectID != "" {
+		query = query.Where("project_id = ?", projectID)
 	}
-	if activeOnly {
+	if options.ActiveOnly {
 		query = query.Where("status IN ?", []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning})
 	}
-	if workbenchKind != "" {
+	if options.VideoResultsOnly {
+		query = query.Where("type = ? AND status = ?", "canvas_video", model.TaskStatusSucceeded)
+	}
+	if workbenchKind := options.WorkbenchKind; workbenchKind != "" {
 		taskType := "canvas_" + workbenchKind
 		if r.db.Dialector.Name() == "postgres" {
 			query = query.Where("(workbench_kind = ? AND type = ?) OR (type = ? AND input_json::jsonb -> 'metadata' ->> 'source' = ? AND input_json::jsonb -> 'metadata' ->> 'workbenchKind' = ?)", workbenchKind, taskType, taskType, "workbench", workbenchKind)
@@ -421,7 +455,10 @@ func (r *Repository) TasksWithWorkbenchKind(userID string, limit int, projectID 
 			query = query.Where("(workbench_kind = ? AND type = ?) OR (type = ? AND json_extract(input_json, '$.metadata.source') = ? AND json_extract(input_json, '$.metadata.workbenchKind') = ?)", workbenchKind, taskType, taskType, "workbench", workbenchKind)
 		}
 	}
-	err := query.Order("created_at desc").Limit(limit).Find(&tasks).Error
+	if before := options.Before; before != nil {
+		query = query.Where("created_at < ? OR (created_at = ? AND id < ?)", before.CreatedAt, before.CreatedAt, before.ID)
+	}
+	err := query.Order("created_at DESC, id DESC").Limit(options.Limit).Find(&tasks).Error
 	return tasks, err
 }
 

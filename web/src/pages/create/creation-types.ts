@@ -28,6 +28,7 @@ export type CreationMessage = {
     error?: string;
     generationErrorCode?: string;
     generationOperation?: string;
+    imageInstruction?: string;
     attachments?: CreationAttachment[];
     references?: CreationReference[];
     settings?: CreationSettings;

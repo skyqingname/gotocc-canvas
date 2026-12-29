@@ -277,7 +277,7 @@ cd docs && bun run types:check
 
 ## 许可证
 
-本项目采用 [MIT](LICENSE) 协议。项目特定代码的版权归 Open AI Canvas 贡献者所有；第三方组件按各自附带的许可证和版权声明使用。
+GoToCC Canvas 自有改动采用 [Apache License 2.0](LICENSE)。继承的 Open AI Canvas 代码保留 [MIT 许可和版权声明](LICENSES/MIT.txt)。3D 预演引擎和其他第三方组件沿用各自的许可，详见 [NOTICE](NOTICE) 与对应组件目录。
 
 ---
 

@@ -94,31 +94,13 @@ func taskSummariesForOutputWithBilling(tasks []model.Task, orders map[string]mod
 	result := make([]TaskSummary, 0, len(tasks))
 	for _, task := range tasks {
 		summary := taskSummaryForOutput(task)
-		if order, ok := orders[task.ID]; ok {
+		// hydrateTaskReceipts 已核对本轮订单和个人或团队归属。
+		if order, ok := orders[task.ID]; ok && order.ID == task.BillingOrderID {
 			summary.Billing = taskBillingSummary(order)
-			if summary.ProviderRequestID == "" {
-				summary.ProviderRequestID = order.ProviderRequestID
-			}
 		}
 		result = append(result, summary)
 	}
 	return result
-}
-
-func taskBillingTaskIDs(tasks []model.Task) []string {
-	ids := make([]string, 0, len(tasks))
-	seen := map[string]struct{}{}
-	for _, task := range tasks {
-		if task.BillingOrderID == "" {
-			continue
-		}
-		if _, ok := seen[task.ID]; ok {
-			continue
-		}
-		seen[task.ID] = struct{}{}
-		ids = append(ids, task.ID)
-	}
-	return ids
 }
 
 func taskSummaryForOutput(task model.Task) TaskSummary {
@@ -254,6 +236,19 @@ func taskMediaPreviewWithPoster(raw string, taskType string) (string, string, st
 		defaultKind = "video"
 	}
 	previewURL, previewKind := findTaskMediaPreview(payload, defaultKind)
+	// 优先使用成片的持久地址。临时上游链接可能已经过期，参考素材和元数据不能当成输出。
+	if taskType == "canvas_video" && (previewKind != "video" || !isResourceFileURL(previewURL)) {
+		result, _ := payload.(map[string]any)
+		video, _ := result["video"].(map[string]any)
+		id, _ := video["resourceId"].(string)
+		id = validCanvasResourceID(id)
+		if key, _ := video["storageKey"].(string); id == "" && strings.HasPrefix(key, "resource:") {
+			id = canvasResourceID(key)
+		}
+		if id != "" {
+			previewURL, previewKind = resourceFileURL(id), "video"
+		}
+	}
 	posterURL := findTaskMediaPoster(payload)
 	if previewKind == "image" && posterURL == "" {
 		posterURL = previewURL

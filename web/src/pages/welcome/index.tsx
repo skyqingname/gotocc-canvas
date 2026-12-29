@@ -252,7 +252,7 @@ function WelcomeExperience({ look, brandName, onLookChange }: { look: WelcomeLoo
                 <a href="/welcome">{brandName}</a>
                 <span>{t("account.welcome.footer")}</span>
                 <a href={`${github}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
-                    Open Source · MIT License
+                    Open Source · Apache 2.0 · MIT
                     <ArrowUpRight size={12} />
                 </a>
             </footer>

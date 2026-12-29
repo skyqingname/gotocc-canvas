@@ -14,7 +14,9 @@ import type { AssetLibraryPickerItem } from "@/components/assets/asset-library-p
 import { PersonalSpaceCreditOverview } from "@/components/layout/team-space-directory";
 import { generationErrorCode, generationErrorMessage } from "@/lib/generation-error";
 import { creationMessageMayHaveExternalVideoResult } from "@/lib/creation-message-recovery";
-import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
+import { batchQuoteTotal, useGenerationBatchLimit } from "@/lib/generation-batch-limit";
+import { systemModelQuoteRequest } from "@/lib/model-pricing";
+import { quoteModel } from "@/services/api/logical-models";
 import { isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
 import { imageParameterRequest } from "@/lib/image-parameters";
 import { creationResultAssetIds, creationResultStorageKeysForMessage } from "@/lib/canvas/canvas-asset-handoff";
@@ -41,6 +43,7 @@ import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-s
 import { useAssetStore } from "@/stores/use-asset-store";
 import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
+import { useImageAssistant } from "./use-image-assistant";
 import { useThemePack } from "@/themes/use-theme-pack";
 import { cn } from "@/lib/utils";
 import { useUserStore } from "@/stores/use-user-store";
@@ -238,6 +241,7 @@ export default function CreatePage() {
     const [textStreaming, setTextStreaming] = useState(() => readComposerPref(TEXT_STREAMING_PREF_KEY, true));
     const [textThinkingPrefs, setTextThinkingPrefs] = useState(readThinkingLevelPrefs);
     const [busy, setBusy] = useState(false);
+    const [planningImage, setPlanningImage] = useState(false);
     const [referenceReplacementBusy, setReferenceReplacementBusy] = useState(false);
     const [referenceDropBusy, setReferenceDropBusy] = useState(false);
     const referenceDropLock = useRef(false);
@@ -266,7 +270,7 @@ export default function CreatePage() {
     const activeGenerationTaskIdsRef = useRef(new Set<string>());
     const retryPreparingRef = useRef(new Set<string>());
     const submitGateRef = useRef(createCreationSubmitGate());
-    const pendingRetryRef = useRef<{ context: CreationRetryContext; lockKey: string } | null>(null);
+    const pendingRetryRef = useRef<{ context: CreationRetryContext; lockKey: string; imageInstruction?: string } | null>(null);
     const [retrySequence, setRetrySequence] = useState(0);
     // 递增即重建恢复监听：订阅服务会缓存已结束的任务快照，任务被重新拉起或交接时需要重新订阅。
     const [recoveryEpoch, setRecoveryEpoch] = useState(0);
@@ -283,6 +287,7 @@ export default function CreatePage() {
         [activeId, conversations],
     );
     const preferredModel = mode === "text" ? config.textModel : mode === "image" ? config.imageModel : config.videoModel;
+    const imageAssistant = useImageAssistant(config, mode === "image" && !agentMode, activeConversation?.messages, attachments);
     const hasPrompt = Boolean(prompt.trim());
     const modelRequirements = useMemo<ModelRequirements>(
         () => ({
@@ -1051,7 +1056,8 @@ export default function CreatePage() {
         [addAsset, busy, referenceReplacementBusy, replaceAttachmentReference, requireCreationLogin, toast],
     );
 
-    const submit = async (retryContext?: CreationRetryContext, retryLockKey?: string) => {
+    const submit = async ({ retry, quotedImageCredits }: { retry?: NonNullable<typeof pendingRetryRef.current>; quotedImageCredits?: number | null }) => {
+        const { context: retryContext, lockKey: retryLockKey, imageInstruction: retryImageInstruction } = retry || {};
         const releaseRetryLock = () => {
             if (retryLockKey) retryPreparingRef.current.delete(retryLockKey);
         };
@@ -1141,12 +1147,75 @@ export default function CreatePage() {
             releaseSubmitGate();
             return;
         }
-        const expandedPrompt = skillExecution.prompt;
+        let expandedPrompt = skillExecution.prompt;
         const referenceMetadata = skillExecution.metadata;
-        followLatestMessageRef.current = true;
-        const userMessage = newMessage("user", text, { mode, model: selectedModel, attachments, references, settings, ...(sealedSkill ? { sealedSkill: { skillId: sealedSkill.skillId, skillName: sealedSkill.skillName } } : {}) });
-        const assistantMessage = newMessage("assistant", "", { mode, model: selectedModel, status: mode === "text" && textStreaming ? "streaming" : "pending", settings, ...retryContext });
+        const userMessage = newMessage("user", text, {
+            mode,
+            model: selectedModel,
+            attachments,
+            references,
+            settings,
+            ...(sealedSkill ? { sealedSkill: { skillId: sealedSkill.skillId, skillName: sealedSkill.skillName } } : {}),
+        });
+        const taskCount = Math.max(1, Math.min(imageBatchLimit, Math.floor(Number(count) || 1)));
         const originConversationId = activeConversation.id;
+        const controller = new AbortController();
+        let imageInputs = referenceImages;
+        if (mode === "image") {
+            const stillHere = () => !controller.signal.aborted && activeIdRef.current === originConversationId && activeConversationScope === getActiveUserScope() && userId === useUserStore.getState().user?.id;
+            setBusy(true);
+            abortRef.current = controller;
+            try {
+                if (!stillHere()) throw new DOMException("会话已切换", "AbortError");
+                if (retryContext && retryImageInstruction) {
+                    // 重试已有图片任务时复用上次的文字方案和实际引用，不重新计收上下文费。
+                    expandedPrompt = retryImageInstruction;
+                } else {
+                    setPlanningImage(true);
+                    const plan = await runtime.planCreationImage({ assistant: imageAssistant, config, history: activeConversation.messages, prompt: expandedPrompt, maxImages: maxReferences, signal: controller.signal, runId: userMessage.id });
+                    if (!stillHere()) throw new DOMException("会话已切换", "AbortError");
+                    expandedPrompt = plan.instruction;
+                    imageInputs = plan.images.map((image) => ({ ...image, previewUrl: image.dataUrl || image.url || "" }));
+                    // 自动引入历史图片可能改变计费操作或输入张数。只在生图部分增加费用时再次确认。
+                    if (imageInputs.length !== referenceImages.length && modelRequirements.input && resolveModelChannel(config, selectedModel).scope === "system") {
+                        const request = systemModelQuoteRequest(generationConfig, selectedModel, "image", {
+                            ...modelRequirements,
+                            input: { ...modelRequirements.input, imageCount: imageInputs.length },
+                            options: { ...modelRequirements.options, count: 1 },
+                        });
+                        if (!request) throw new Error("无法获取使用历史参考图的报价，未提交生图");
+                        const { quote } = await quoteModel(request, controller.signal);
+                        if (!stillHere()) throw new DOMException("会话已切换", "AbortError");
+                        const cost = batchQuoteTotal(quote.amountMicrocredits, taskCount);
+                        if (quotedImageCredits == null || cost > quotedImageCredits) {
+                            const confirmed = await modal.confirm({
+                                className: "workspace-modal workspace-modal-compact",
+                                title: "确认使用历史参考图",
+                                content: `使用 ${imageInputs.length} 张参考图生成 ${taskCount} 张图，生图预计需要 ${cost.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分。已完成的上下文理解单独结算。`,
+                                okText: "继续生图",
+                                cancelText: "取消生图",
+                            });
+                            if (!confirmed || !stillHere()) throw new DOMException("已取消生图", "AbortError");
+                        }
+                    }
+                }
+                userMessage.attachments = imageInputs;
+            } catch (error) {
+                if (stillHere() && !(error instanceof DOMException && error.name === "AbortError")) toast.warning(error instanceof Error ? error.message : "暂时无法理解创作上下文，未提交生图");
+                if (abortRef.current === controller) {
+                    abortRef.current = null;
+                    setBusy(false);
+                }
+                releaseRetryLock();
+                releaseSubmitGate();
+                return;
+            } finally {
+                setPlanningImage(false);
+            }
+        }
+        followLatestMessageRef.current = true;
+        const assistantMessage = newMessage("assistant", "", { mode, model: selectedModel, status: mode === "text" && textStreaming ? "streaming" : "pending", settings, ...retryContext });
+        if (mode === "image") assistantMessage.imageInstruction = expandedPrompt;
         const updateOriginAssistant = (updater: (item: CreationMessage) => CreationMessage) => updateConversationMessage(originConversationId, assistantMessage.id, updater);
         const boundTaskIds = new Set<string>();
         const boundTaskIdsByBatchIndex = new Map<number, string>();
@@ -1184,11 +1253,10 @@ export default function CreatePage() {
             updatedAt: new Date().toISOString(),
             messages: [...conversation.messages, userMessage, assistantMessage],
         }));
-        setPrompt("");
+        setPrompt((current) => (current === prompt ? "" : current));
         setAttachments([]);
         setDraftReferences([]);
         setBusy(true);
-        const controller = new AbortController();
         const requestLifecycle = runtime.beginGenerationConsumer(controller.signal);
         abortRef.current = controller;
         const normalizedImage =
@@ -1232,13 +1300,12 @@ export default function CreatePage() {
                 if (!result.text?.trim()) throw new Error(t("create.page.noTextResult"));
                 updateOriginAssistant((item) => ({ ...item, content: result.text || "", reasoning: result.reasoning }));
             } else if (mode === "image") {
-                const taskCount = Math.max(1, Math.min(imageBatchLimit, Math.floor(Number(count) || 1)));
                 const settled = await runtime.runGenerationOperationOnce(retryContext?.clientOperationId, () =>
                     runtime.runBackendGenerationTaskBatch({
                         mode: "image",
                         prompt: expandedPrompt,
                         config: { ...requestConfig, count: "1" },
-                        referenceImages,
+                        referenceImages: imageInputs,
                         signal: requestLifecycle.signal,
                         metadata: { source: "create-page", conversationId: activeConversation.id, messageId: assistantMessage.id, ...referenceMetadata },
                         onTaskUpdate: bindTask,
@@ -1399,7 +1466,7 @@ export default function CreatePage() {
         const pending = pendingRetryRef.current;
         if (!pending) return;
         pendingRetryRef.current = null;
-        void submit(pending.context, pending.lockKey);
+        void submit({ retry: pending });
     }, [retrySequence]);
 
     const startNewConversation = () => {
@@ -1590,7 +1657,7 @@ export default function CreatePage() {
                 ...(item.taskIds && item.taskIds.length > 1 ? { retryContextsByBatchIndex: await runtime.createGenerationBatchRetryContexts(item.taskIds, attemptGroupId) } : {}),
             };
             restoreForRetry();
-            pendingRetryRef.current = { context, lockKey: retryOf };
+            pendingRetryRef.current = { context, lockKey: retryOf, imageInstruction: item.imageInstruction };
             setRetrySequence((current) => current + 1);
         } catch (error) {
             retryPreparingRef.current.delete(retryOf);
@@ -1679,6 +1746,7 @@ export default function CreatePage() {
 
     const composerProps = {
         conversationId: activeConversation.id,
+        imageAssistant: mode === "image" && userId ? { name: imageAssistant.name, credits: imageAssistant.credits, problem: imageAssistant.problem, planning: planningImage } : undefined,
         mode,
         prompt,
         setPrompt,
@@ -1732,9 +1800,9 @@ export default function CreatePage() {
         promptOptimizerProvider,
         composerFocusRef,
         onPromptFocus: loadAddedSkills,
-        onSubmit: () => {
+        onSubmit: (modelCredits?: number | null) => {
             if (prompt.trim() && !busy && !referenceReplacementBusy) trackSiteTrafficAction(mode === "text" ? "creation_submit_text" : mode === "image" ? "creation_submit_image" : "creation_submit_video");
-            void submit();
+            void submit({ quotedImageCredits: modelCredits });
         },
     };
 
@@ -1933,7 +2001,7 @@ export default function CreatePage() {
                             </section>
                         </main>
                         <section className="creation-thread-composer">
-                            <CreationComposer {...composerProps} variant="thread" placeholderOverride={canReferencePreviousImage ? "描述新画面，修改之前的图请先点「用作参考图」" : undefined} />
+                            <CreationComposer {...composerProps} variant="thread" placeholderOverride={canReferencePreviousImage ? "直接说要怎么改，或指定这段对话中的某张图" : undefined} />
                         </section>
                     </div>
                 )}

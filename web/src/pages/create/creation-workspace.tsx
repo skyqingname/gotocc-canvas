@@ -175,6 +175,7 @@ export function CreationWorkspaceToolbar({
 }
 
 type ComposerProps = {
+    imageAssistant?: { name: string; credits?: number; problem: string; planning: boolean };
     conversationId: string;
     variant: "empty" | "thread";
     mode: CreationMode;
@@ -230,7 +231,7 @@ type ComposerProps = {
     composerFocusRef: RefObject<HTMLTextAreaElement | null>;
     onPromptFocus: () => void;
     placeholderOverride?: string;
-    onSubmit: () => void;
+    onSubmit: (modelCredits?: number | null) => void;
 };
 
 type CreationReferenceFilter = "all" | "image" | "video" | "audio" | "file";
@@ -264,7 +265,7 @@ export function CreationComposer(props: ComposerProps) {
     const settingsError = mediaSettingIssues(props.config, props.mode, props.model)
         .map((item) => item.message)
         .join("；");
-    const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError;
+    const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError && !props.imageAssistant?.problem;
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const userId = useUserStore((state) => state.user?.id);
     const priceChannel = resolveModelChannel(props.config, props.model);
@@ -314,7 +315,16 @@ export function CreationComposer(props: ComposerProps) {
     });
     const modelCredits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, props.mode === "image" ? imageTaskCount : 1) : credits;
     const fee = sealedSkill ? sessionFee.data : undefined;
-    const generationCredits = sealedSkill && modelCredits !== null ? (fee ? modelCredits + fee.feeMicrocredits / 1_000_000 : null) : modelCredits;
+    const contextFee = props.imageAssistant?.credits;
+    const generationCredits = props.imageAssistant
+        ? contextFee !== undefined && modelCredits != null
+            ? modelCredits + contextFee
+            : null
+        : sealedSkill && modelCredits !== null
+          ? fee
+              ? modelCredits + fee.feeMicrocredits / 1_000_000
+              : null
+          : modelCredits;
     const skillFeeHint = !fee ? "" : fee.status === "settled" ? "本会话已使用该技能，本轮仅收模型费" : fee.status ? "本会话已预留技能费，本轮不重复收取" : `含本会话首次技能费 ${formatCredits(fee.feeMicrocredits)} 积分`;
     const showCost = creditsEnabled && generationCredits !== null && generationCredits !== undefined;
     const formattedCredits = generationCredits?.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
@@ -324,7 +334,7 @@ export function CreationComposer(props: ComposerProps) {
         : interactionBusy || (props.generationActive && !canSubmit)
           ? "生成中"
           : showCost
-            ? `${!userId || routeQuote?.estimated ? "预估" : "消耗"} ${formattedCredits} 积分${skillFeeHint ? `（${skillFeeHint}）` : ""}，发送`
+            ? `${!userId || routeQuote?.estimated || props.imageAssistant ? "预估" : "消耗"} ${formattedCredits} 积分${skillFeeHint ? `（${skillFeeHint}）` : ""}，发送`
             : "发送";
     // Send-button working state must span the WHOLE generation (not just the
     // submit-lock window): spinner + glow stay while a message is pending and
@@ -508,7 +518,7 @@ export function CreationComposer(props: ComposerProps) {
                             sendOnEnter
                             onFocus={props.onPromptFocus}
                             onChange={props.setPrompt}
-                            onSubmit={props.onSubmit}
+                            onSubmit={() => props.onSubmit(modelCredits)}
                             onContentSizeChange={props.variant === "empty" ? handlePromptContentSizeChange : undefined}
                             containerClassName={`creation-chat-mention-container${props.variant === "empty" ? " h-full" : ""}`}
                             className="creation-chat-mention-editor creation-scrollbar"
@@ -640,6 +650,15 @@ export function CreationComposer(props: ComposerProps) {
                     ) : null}
                 </div>
             </div>
+            {props.imageAssistant && (
+                <div className="creation-image-context-cost" role="status">
+                    <span>{props.imageAssistant.name} · GPT-6 Luna</span>
+                    {props.imageAssistant.problem ||
+                        (props.imageAssistant.planning
+                            ? "正在理解本次对话和参考图…"
+                            : `上下文约 ${contextFee?.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分/次，未出图也按实际用量结算${modelCredits != null ? ` · 生图约 ${modelCredits.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分` : " · 生图另计"}`)}
+                </div>
+            )}
             <footer className="creation-chat-dock">
                 <div className="creation-chat-controls">
                     {props.variant === "thread" && !workspaceTeamId ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
@@ -693,7 +712,7 @@ export function CreationComposer(props: ComposerProps) {
                             color: "var(--user-ink)",
                         } as CSSProperties
                     }
-                    onClick={interactionBusy ? undefined : props.onSubmit}
+                    onClick={interactionBusy ? undefined : () => props.onSubmit(modelCredits)}
                     aria-label={actionLabel}
                     title={!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
                 >
@@ -701,7 +720,7 @@ export function CreationComposer(props: ComposerProps) {
                     {showCost ? (
                         <span className="creation-submit-cost" title={costDescription || undefined}>
                             <CreditSymbol />
-                            <span>{routeQuote?.estimated ? `预估:${formattedCredits}` : formattedCredits}</span>
+                            <span>{routeQuote?.estimated || props.imageAssistant ? `约 ${formattedCredits}` : formattedCredits}</span>
                         </span>
                     ) : null}
                     <span className="creation-submit-action" aria-hidden>
