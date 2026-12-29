@@ -1819,3 +1819,20 @@ html:not(.dark) .app-product-overlays .creation-control-popover-surface {
     font-size: 12px;
     pointer-events: none;
 }
+
+.creation-image-context-cost {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    padding: 4px 12px 8px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: color-mix(in srgb, var(--creation-text) 72%, transparent);
+    font-variant-numeric: tabular-nums;
+}
+
+.creation-image-context-cost > span {
+    font-weight: 550;
+    color: var(--creation-text);
+}

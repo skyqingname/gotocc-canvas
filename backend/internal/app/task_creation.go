@@ -254,6 +254,12 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	if err != nil {
 		return nil, err
 	}
+	if metadata, ok := normalizedInput["metadata"].(map[string]any); ok && stringValue(metadata["source"]) == "create-image-context" {
+		// 模型目录或计费开关可能在页面报价后变化。无有效订单时不提交模型任务。
+		if task.Type != "canvas_text" || task.Operation != "text" || billingOrder == nil || billingOrder.AmountMicrocredits <= 0 {
+			return nil, BadAuthRequest("图片上下文分析的计费配置不可用，未提交模型任务")
+		}
+	}
 	if req.admission != nil && billingOrder != nil {
 		if billingOrder.AmountMicrocredits > req.admission.MaxCharge {
 			return nil, BadAuthRequest("模型调用报价超过本轮 Agent 积分上限，尚未创建任务或扣费")

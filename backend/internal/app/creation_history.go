@@ -96,7 +96,7 @@ func (s *Service) GetCreationHistory(userID, id string) (*CreationHistoryDetail,
 
 // Explicit message schemas keep provider credentials, configurations and temporary URLs out of history.
 func historyPayload(input map[string]any, id string) (string, []string, time.Time, error) {
-	allowed := strings.Fields("id role mode content reasoning createdAt status model resultStorageKeys error generationErrorCode generationOperation attachments references settings taskIds clientOperationId retryOf attemptGroupId generationStage generationEffectKeys errorKind mediaRecoverable syncInterrupted sealedSkill")
+	allowed := strings.Fields("id role mode content reasoning createdAt status model resultStorageKeys error generationErrorCode generationOperation imageInstruction attachments references settings taskIds clientOperationId retryOf attemptGroupId generationStage generationEffectKeys errorKind mediaRecoverable syncInterrupted sealedSkill")
 	allowedSet := map[string]bool{}
 	for _, key := range allowed {
 		allowedSet[key] = true

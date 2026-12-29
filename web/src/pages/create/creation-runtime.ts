@@ -8,3 +8,5 @@ export { applyGenerationConsumerEffect } from "@/services/generation-consumer-de
 export { beginGenerationConsumer, runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
 export { recoverCreationTextTask } from "@/services/creation-text-task-recovery";
 export { skillRuntime } from "@/services/skill-runtime";
+
+export { planCreationImage } from "./plan-image";
