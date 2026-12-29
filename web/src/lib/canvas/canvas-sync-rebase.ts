@@ -28,9 +28,13 @@ function rebaseValue(before: unknown, remote: unknown, local: unknown, verified:
         const base = new Map((Array.isArray(before) ? before : []).map((item) => [item.id, item]));
         const current = new Map(remote.map((item) => [item.id, item]));
         const edited = new Map(local.map((item) => [item.id, item]));
-        const baseOrder = [...base.keys()].filter((id) => edited.has(id));
+        const baseIds = [...base.keys()];
+        const baseOrder = baseIds.filter((id) => edited.has(id));
         const localOrder = local.map((item) => item.id).filter((id) => base.has(id));
-        const order = verified && !equal(baseOrder, localOrder) ? [...edited.keys(), ...current.keys()] : [...current.keys(), ...edited.keys()];
+        // 部分保存后，留在草稿里的节点仍在原位置。挪到末尾会改变图层顺序并触发多余的自动保存。
+        const remoteOrder = [...current.keys()];
+        const preferLocalOrder = verified && (!equal(baseOrder, localOrder) || equal(baseIds, remoteOrder));
+        const order = preferLocalOrder ? [...edited.keys(), ...remoteOrder] : [...remoteOrder, ...edited.keys()];
         return [...new Set(order)].flatMap((id) => {
             const old = base.get(id);
             const incoming = current.get(id);
@@ -75,7 +79,8 @@ export function rebaseCanvasLocalEdits(baseline: CanvasProject | undefined, remo
         const oldTask = old?.metadata?.taskId;
         const remoteTask = incoming.metadata?.taskId;
         const remoteTime = Date.parse(incoming.metadata?.taskUpdatedAt || "");
-        const localTime = Date.parse(node.metadata?.taskUpdatedAt || "");
+        // 落盘会剔除轮询时间。同一任务的保存回执若只带回提交时的时间，不能覆盖随后已回填的成片。
+        const localTime = Date.parse(node.metadata?.taskUpdatedAt || old?.metadata?.taskUpdatedAt || "");
         if (remoteTask === oldTask && !(remoteTask && remoteTask === node.metadata?.taskId && Number.isFinite(remoteTime) && (!Number.isFinite(localTime) || remoteTime > localTime))) return node;
         // Task bindings/results follow the server; authored title, prompt and
         // geometry still survive a task replacement or newer terminal result.

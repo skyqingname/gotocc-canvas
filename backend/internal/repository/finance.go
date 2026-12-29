@@ -233,7 +233,7 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 			// attempts 只统计当前 route run 的领取次数；新 run 必须重新计数，
 			// 否则首次领取就会被 createDirectTaskAttempt 当成旧任务缺少提交记录。
 			"attempts":                  0,
-			"route_run":                 gorm.Expr("route_run + ?", 1),
+			"route_run":                 max(task.RouteRun, task.InitialRouteRun()) + 1,
 			"logical_model_revision_id": prepared.LogicalModelRevisionID, "route_id": prepared.RouteID,
 			"channel_model_id": prepared.ChannelModelID, "input_json": prepared.InputJSON, "protocol_binding_json": prepared.ProtocolBindingJSON,
 			"model": prepared.Model, "provider": prepared.Provider,

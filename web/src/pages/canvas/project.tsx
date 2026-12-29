@@ -476,36 +476,37 @@ function CanvasViewportPage() {
         [cleanupAssetImages, getHistoryCleanupContext],
     );
 
-    const { loadError, retryLoad, addedSkills, agentFocus, clearCanvasFiles, createAndOpenProject, currentProject, deleteCurrentProject, renameCurrentProject, saveCanvasProject, persistLocalEdits, updateProject } = useCanvasProjectLifecycle({
-        projectId,
-        projectLoaded,
-        nodes,
-        connections,
-        chatSessions,
-        activeChatId,
-        canvasAppearance,
-        backgroundMode,
-        showImageInfo,
-        viewport,
-        nodesRef,
-        connectionsRef,
-        chatSessionsRef,
-        activeChatIdRef,
-        viewportRef,
-        historyPausedRef,
-        setNodes,
-        setConnections,
-        setChatSessions,
-        setActiveChatId,
-        setCanvasAppearance,
-        setBackgroundMode,
-        setShowImageInfo,
-        setViewport,
-        setProjectLoaded,
-        resetHistory,
-        cleanupAssetImages,
-        cleanupCanvasFiles,
-    });
+    const { loadError, readyForTaskRecovery, retryLoad, addedSkills, agentFocus, clearCanvasFiles, createAndOpenProject, currentProject, deleteCurrentProject, renameCurrentProject, saveCanvasProject, persistLocalEdits, updateProject } =
+        useCanvasProjectLifecycle({
+            projectId,
+            projectLoaded,
+            nodes,
+            connections,
+            chatSessions,
+            activeChatId,
+            canvasAppearance,
+            backgroundMode,
+            showImageInfo,
+            viewport,
+            nodesRef,
+            connectionsRef,
+            chatSessionsRef,
+            activeChatIdRef,
+            viewportRef,
+            historyPausedRef,
+            setNodes,
+            setConnections,
+            setChatSessions,
+            setActiveChatId,
+            setCanvasAppearance,
+            setBackgroundMode,
+            setShowImageInfo,
+            setViewport,
+            setProjectLoaded,
+            resetHistory,
+            cleanupAssetImages,
+            cleanupCanvasFiles,
+        });
 
     const openAgent = useCallback(() => {
         if (workspaceTeamId) {
@@ -632,7 +633,7 @@ function CanvasViewportPage() {
         useCanvasGeneration({
             projectId,
             domainProjectId: linkedProjectId,
-            projectLoaded,
+            projectLoaded: readyForTaskRecovery,
             nodes,
             nodesRef,
             setNodes,
@@ -3141,6 +3142,7 @@ function CanvasViewportPage() {
                         onOpen={() => setWorkspaceOpen(true)}
                         onInsertAssets={handleProjectAssetsInsert}
                         projectId={projectId}
+                        discoverVideos={readyForTaskRecovery && savedProject}
                         nodes={nodes}
                         selectedNodeIds={selectedNodeIds}
                         onClose={() => setWorkspaceOpen(false)}
