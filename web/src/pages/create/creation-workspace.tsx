@@ -175,7 +175,7 @@ export function CreationWorkspaceToolbar({
 }
 
 type ComposerProps = {
-    imageAssistant?: { name: string; credits?: number; problem: string; planning: boolean };
+    imageAssistant?: { name: string; credits?: number; problem: string; planning: boolean; resuming: boolean };
     conversationId: string;
     variant: "empty" | "thread";
     mode: CreationMode;
@@ -656,7 +656,9 @@ export function CreationComposer(props: ComposerProps) {
                     {props.imageAssistant.problem ||
                         (props.imageAssistant.planning
                             ? "正在理解本次对话和参考图…"
-                            : `上下文约 ${contextFee?.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分/次，未出图也按实际用量结算${modelCredits != null ? ` · 生图约 ${modelCredits.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分` : " · 生图另计"}`)}
+                            : props.imageAssistant.resuming
+                              ? "继续上次的上下文任务，不重复收取理解费用。生图另计。"
+                              : `上下文约 ${contextFee?.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分/次，未出图也按实际用量结算${modelCredits != null ? ` · 生图约 ${modelCredits.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分` : " · 生图另计"}`)}
                 </div>
             )}
             <footer className="creation-chat-dock">

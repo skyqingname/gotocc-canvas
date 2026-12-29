@@ -2,7 +2,9 @@ import { budgetAgentHistory } from "@/lib/canvas/agent-context-budget";
 import { parseCreativeToolArguments } from "@/lib/creation/creative-agent-tools";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
-import { prepareBackendImageReference, runBackendToolGenerationTask } from "@/services/api/generation-task";
+import { clearImagePlan, saveImagePlan, type PendingImagePlan } from "./image-plan-recovery";
+import { waitForGenerationTask, isGenerationTaskTerminalError } from "@/services/api/task-center";
+import { parseBackendGenerationResult, prepareBackendImageReference, runBackendToolGenerationTask } from "@/services/api/generation-task";
 import type { AiTextContentPart, AiTextMessage, ResponseFunctionTool } from "@/services/api/image-contracts";
 import { resourceIdFromStorageKey, resourceFileUrl, resourceStorageKey } from "@/services/api/resources";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -27,10 +29,22 @@ const planTool: ResponseFunctionTool = {
     },
 };
 
-export async function planCreationImage(options: { assistant: ReturnType<typeof useImageAssistant>; config: AiConfig; history: CreationMessage[]; prompt: string; maxImages: number; signal: AbortSignal; runId: string }) {
-    const { assistant, config, history, prompt, maxImages, signal, runId } = options;
-    const { model, name, candidates, visionLimit } = assistant;
-    if (!model || !assistant.credits || assistant.problem) throw new Error(assistant.problem || "未取得上下文报价");
+export async function planCreationImage(options: {
+    assistant: ReturnType<typeof useImageAssistant>;
+    config: AiConfig;
+    history: CreationMessage[];
+    prompt: string;
+    maxImages: number;
+    signal: AbortSignal;
+    draft: CreationMessage;
+    scope: string;
+    conversationId: string;
+    pending?: PendingImagePlan;
+}) {
+    const { assistant, config, history, prompt, maxImages, signal, draft, scope, conversationId, pending } = options;
+    const candidates = pending?.candidates ?? assistant.candidates;
+    const { model, name, visionLimit } = assistant;
+    if (!pending && (!model || !assistant.credits || assistant.problem)) throw new Error(assistant.problem || "未取得上下文报价");
     const session = captureUserSession();
     const check = () => {
         assertCurrentUserSession(session);
@@ -38,10 +52,21 @@ export async function planCreationImage(options: { assistant: ReturnType<typeof 
     };
     check();
     const continuing = !candidates.some((item) => item.current) && /^(?:请)?(?:继续(?:修改|生成|画|做|这张|上一张)?|再来一张|接着画|continue|one more)[。.!！\s]*$/i.test(prompt.trim());
-    if (continuing) {
+    if (continuing && !pending) {
         const latest = history.findLast((item) => (item.role === "assistant" && item.mode === "image" && item.status !== "error" && item.status !== "cancelled") || item.attachments?.some((image) => image.type.startsWith("image/")));
         if (latest?.role === "assistant" && latest.status !== "done") throw new Error("上一张图还在生成，请等它完成后再继续");
         if (!latest || candidates[0]?.messageId !== latest.id) throw new Error("没有找到上一张图，请添加参考图后继续");
+    }
+    if (pending) {
+        try {
+            const task = await waitForGenerationTask(pending.taskId, { signal });
+            check();
+            const result = parseBackendGenerationResult(task);
+            return resolveImagePlan(result.toolCalls || [], pending, maxImages, continuing);
+        } catch (error) {
+            if (isGenerationTaskTerminalError(error)) clearImagePlan(scope, conversationId);
+            throw error;
+        }
     }
     const capability = modelCapabilityConfigFor(config, model).text;
     const system: AiTextMessage = {
@@ -66,6 +91,11 @@ export async function planCreationImage(options: { assistant: ReturnType<typeof 
         content.push({ type: "text", text: `候选 ${i + 1}` }, { type: "image_url", image_url: { url: resourceStorageKey(id) } });
     }
     // 复用小布的上下文预算、工具请求、媒体归属校验与计费。与图片任务使用独立的恢复标识。
+    const inputs = candidates.map((candidate, index) => {
+        const storageKey = prepared[index]?.storageKey || candidate.image.storageKey;
+        return { ...candidate, image: { ...candidate.image, storageKey } };
+    });
+    const plan = { draft, conversationId, lastMessageId: history.at(-1)?.id, candidates: inputs };
     const result = await runBackendToolGenerationTask({
         prompt,
         config: { ...config, model, textModel: model, systemPrompt: "" },
@@ -73,11 +103,19 @@ export async function planCreationImage(options: { assistant: ReturnType<typeof 
         tools: [planTool],
         toolChoice: "required",
         signal,
-        metadata: { source: "create-image-context", runId, stage: "planning" },
+        metadata: { source: "create-image-context", runId: draft.id, stage: "planning", conversationId, messageId: draft.id },
+        onTaskCreated: (task) => saveImagePlan(scope, { ...plan, taskId: task.id }),
+    }).catch((error) => {
+        if (isGenerationTaskTerminalError(error)) clearImagePlan(scope, conversationId);
+        throw error;
     });
     check();
-    const call = result.toolCalls[0]?.function;
-    if (result.toolCalls.length !== 1 || call?.name !== planTool.function.name) throw new Error("小布没有返回有效的创作方案，未提交生图");
+    return resolveImagePlan(result.toolCalls, plan, maxImages, continuing);
+}
+
+function resolveImagePlan(calls: NonNullable<ReturnType<typeof parseBackendGenerationResult>["toolCalls"]>, { candidates }: Pick<PendingImagePlan, "candidates">, maxImages: number, continuing: boolean) {
+    const call = calls[0]?.function;
+    if (calls.length !== 1 || call?.name !== planTool.function.name) throw new Error("小布没有返回有效的创作方案，未提交生图");
     const args = parseCreativeToolArguments(call.arguments);
     const instruction = typeof args.prompt === "string" ? args.prompt.trim() : "";
     if (args.action === "clarify") throw new Error(instruction || "请指定要继续修改的图片");
@@ -92,7 +130,7 @@ export async function planCreationImage(options: { assistant: ReturnType<typeof 
     if (selected.size > maxImages) throw new Error(`本次需要 ${selected.size} 张参考图，当前生图模型最多支持 ${maxImages} 张，请调整参考图或模型`);
     const images = [...selected].map((i) => {
         const image = candidates[i].image;
-        const id = resourceIdFromStorageKey(prepared[i]?.storageKey || image.storageKey);
+        const id = resourceIdFromStorageKey(image.storageKey);
         return id ? { ...image, storageKey: resourceStorageKey(id), url: resourceFileUrl(id), dataUrl: resourceFileUrl(id) } : image;
     });
     return { instruction, images };
