@@ -56,6 +56,10 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | GC-11 | 创作历史部分同步、技能费关联查询、迁移 130 兼容与旧版回退检查，Bridge 画布操作、取消确认和自有安装包发行 | `backend/internal/`、`web/src/`、`yingce-bridge/`、`scripts/bridge/`、`.github/workflows/bridge-release.yml` | `v1.9.2-custom.005` |
 | GC-12 | 生成作品下载断流后按强 ETag 续传，跨域跳转剥离渠道凭据，原任务加密检查点保存续传位置。已打开的画布自动接回后台恢复的作品 | `backend/internal/app/task_media_{download,recovery,storage}.go`、`web/src/pages/canvas/use-canvas-generation.ts` | `v1.9.2-custom.006` |
 | GC-13 | 按渠道和 HTTPS 存储主机限定下载备用线路，直连中断后经本地 SOCKS5 套接字续传，连接故障可回落 | `backend/internal/app/task_media_download.go`、`backend/internal/app/task_media_fallback_gotocc.go`、`backend/internal/outbound/media_socks_gotocc.go` | `v1.9.2-custom.007` |
+| GC-14 | 移植上游 [#1260](https://github.com/ddcat-ai/open-ai-canvas/pull/1260) `043429c5`、[#1261](https://github.com/ddcat-ai/open-ai-canvas/pull/1261) `ce9f2c0d`、[#1262](https://github.com/ddcat-ai/open-ai-canvas/pull/1262) `d634c60c` 和 [#1121](https://github.com/ddcat-ai/open-ai-canvas/pull/1121) `3e319f78` 的保存、历史找回和当轮回执逻辑，保留自有排队、订单、技能费及素材绑定处理 | `web/src/services/user-data-sync.ts`、`web/src/pages/canvas/`、`backend/internal/app/task_history.go`、`backend/internal/repository/repository_tasks.go` | 未发行 |
+| GC-15 | 在已有 Bridge 和 MCP 上独立实现 [#1313](https://github.com/ddcat-ai/open-ai-canvas/pull/1313) 涉及的旧连线兼容、重复连接去重、既有媒体绑定和提示词同步。未引入该 PR 源码或新版 CLI | `backend/internal/canvas/document/connection_fields.go`、`backend/internal/app/bridge_input.go`、`yingce-bridge/internal/localmcp/` | 未发行 |
+| GC-16 | 首页图片模式复用小布的上下文预算和工具调用。GPT-6 Luna 使用系统模型报价并单独结算，生图沿用用户选择，重试已绑定的图片任务复用原方案 | `web/src/pages/create/`、`backend/internal/app/task_creation.go`、`backend/internal/app/creation_history.go` | 未发行 |
+| GC-17 | 自有改动使用 Apache-2.0，保留既有上游 MIT 授权及第三方通知，构建镜像随附许可 | `LICENSE`、`NOTICE`、`LICENSES/MIT.txt`、两份 Dockerfile | 未发行 |
 
 ## 发行对应
 
