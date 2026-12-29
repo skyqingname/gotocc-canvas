@@ -237,7 +237,7 @@ func (g *Gate) HandleOffer(env protocol.Envelope) error {
 		}
 		return nil
 	}
-	g.Log("info", "job", offer.JobID, offer.AttemptID, offer.Command, "收到来自在线影策的任务，正在校验本地策略")
+	g.Log("info", "job", offer.JobID, offer.AttemptID, offer.Command, "收到来自 GO TO CANVAS 的任务，正在校验本地策略")
 	if err := g.prepareAttempt(offer, grant.GrantRevision); err != nil {
 		return discardInbox(err)
 	}

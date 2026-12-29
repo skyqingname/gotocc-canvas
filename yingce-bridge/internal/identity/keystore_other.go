@@ -14,7 +14,7 @@ func platformKeystoreName() string { return "linux-secret-service" }
 
 func saveSecret(account, fallbackPath string, data []byte) (string, error) {
 	if _, err := exec.LookPath("secret-tool"); err == nil {
-		cmd := exec.Command("secret-tool", "store", "--label=Yingce Bridge", "service", "yingce-bridge", "account", account)
+		cmd := exec.Command("secret-tool", "store", "--label=GO TO CANVAS Bridge", "service", "yingce-bridge", "account", account)
 		cmd.Stdin = strings.NewReader(hex.EncodeToString(data))
 		if err := cmd.Run(); err == nil {
 			_ = os.Remove(fallbackPath)

@@ -239,7 +239,7 @@ export default function BridgePage() {
     const handleDownloadSkill = () => {
         try {
             downloadBridgeSkillZip(origin);
-            message.success("已下载 yingce-bridge-skill.zip");
+            message.success("已下载 gotocanvas-bridge-skill.zip");
         } catch {
             message.error("打包下载失败，请先预览后复制内容");
         }
@@ -513,12 +513,10 @@ export default function BridgePage() {
                                 </span>
                                 <div className="min-w-0">
                                     <div className="bridge-hero-title-row">
-                                        <h1 className="bridge-hero-title">本地连接 (yingce-bridge)</h1>
+                                        <h1 className="bridge-hero-title">本地连接 · GO TO CANVAS Bridge</h1>
                                         {releaseQuery.data?.version ? <span className="bridge-chip is-mono">v{releaseQuery.data.version}</span> : null}
                                     </div>
-                                    <p className="bridge-hero-desc">
-                                        在你的电脑安装轻量桌面客户端（macOS / Windows / Linux），让在线云端 Agent 在你划定的信任范围内调用本地 MCP、受控 Shell 和本机软件；同时支持反向把在线画布暴露给 Codex / Claude Code。无需公网 IP，路径和密钥留在本机。
-                                    </p>
+                                    <p className="bridge-hero-desc">在 macOS 或 Windows 安装桌面客户端，Linux 可使用命令行版。授权后，小布可以调用本机工具，Codex 和 Claude Code 也能操作你的在线画布。无需公网 IP，路径和密钥留在本机。</p>
                                 </div>
                             </div>
                             <div className="bridge-hero-actions">
@@ -881,7 +879,7 @@ export default function BridgePage() {
                                 </span>
                                 <div className="bridge-scenario-title">双向画布连接</div>
                                 <p className="bridge-scenario-desc">
-                                    使用同一设备身份运行 <code>yingce-bridge mcp</code>，让 Codex / Claude Code 直接读写你的在线画布。
+                                    使用同一设备身份运行 <code>gotocanvas-bridge mcp</code>，让 Codex / Claude Code 直接读写你的在线画布。
                                 </p>
                             </div>
                             <div className="bridge-scenario-card">
@@ -908,7 +906,7 @@ export default function BridgePage() {
                             </li>
                             <li>关闭浏览器不影响已在跑的本地任务；断网后已获准命令会在本机超时上限内跑完并持久化回执，重连只同步结果，不会自动重跑。</li>
                             <li>
-                                若刷新令牌被异常复用，服务端会立即撤销设备并要求重新绑定。排查网络或工具可运行 <code>yingce-bridge doctor</code>。
+                                若刷新令牌被异常复用，服务端会立即撤销设备并要求重新绑定。排查网络或工具可运行 <code>gotocanvas-bridge doctor</code>。
                             </li>
                         </ul>
                     </section>

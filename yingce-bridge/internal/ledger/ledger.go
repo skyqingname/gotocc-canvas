@@ -174,7 +174,7 @@ func DefaultTrustProfile() LocalTrustProfile {
 			MaxOutputBytes: 65536,
 			AllowedEnvKeys: []string{"PATH", "HOME", "LANG", "TERM", "SYSTEMROOT", "WINDIR", "USERPROFILE", "TEMP", "TMP", "COMSPEC"},
 			DeniedEnvPatterns: []string{
-				"AWS_*", "OPENAI_*", "ANTHROPIC_*", "YINGCE_*", "GITHUB_TOKEN", "*_TOKEN", "*_KEY", "*_SECRET", "*PASSWORD*",
+				"AWS_*", "OPENAI_*", "ANTHROPIC_*", "YINGCE_*", "GOTOCANVAS_*", "GITHUB_TOKEN", "*_TOKEN", "*_KEY", "*_SECRET", "*PASSWORD*",
 			},
 		},
 	}

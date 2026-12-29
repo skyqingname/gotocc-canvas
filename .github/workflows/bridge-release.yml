@@ -1,4 +1,4 @@
-name: Release yingce-bridge
+name: Release GO TO CANVAS Bridge
 
 on:
   push:
@@ -61,31 +61,31 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p ../yingce-bridge-desktop/src-tauri/binaries ../dist-bridge
-          go build -trimpath -ldflags="-s -w" -o "../yingce-bridge-desktop/src-tauri/binaries/yingce-bridge-${{ matrix.target }}${{ matrix.ext }}" ./cmd/yingce-bridge
-          cp "../yingce-bridge-desktop/src-tauri/binaries/yingce-bridge-${{ matrix.target }}${{ matrix.ext }}" "../dist-bridge/"
+          go build -trimpath -ldflags="-s -w" -o "../yingce-bridge-desktop/src-tauri/binaries/gotocanvas-bridge-${{ matrix.target }}${{ matrix.ext }}" ./cmd/yingce-bridge
+          cp "../yingce-bridge-desktop/src-tauri/binaries/gotocanvas-bridge-${{ matrix.target }}${{ matrix.ext }}" "../dist-bridge/"
 
       - name: Package headless Linux archive
         if: matrix.goos == 'linux'
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#bridge-v}"
-          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.1"; fi
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.2"; fi
           mkdir -p stage-linux
-          cp "dist-bridge/yingce-bridge-${{ matrix.target }}" stage-linux/yingce-bridge
-          tar -czf "dist-bridge/yingce-bridge_${VERSION}_linux_amd64.tar.gz" -C stage-linux yingce-bridge
+          cp "dist-bridge/gotocanvas-bridge-${{ matrix.target }}" stage-linux/gotocanvas-bridge
+          tar -czf "dist-bridge/gotocanvas-bridge_${VERSION}_linux_amd64.tar.gz" -C stage-linux gotocanvas-bridge
 
       - name: Package headless macOS/Windows archive
         if: matrix.goos != 'linux'
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#bridge-v}"
-          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.1"; fi
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.2"; fi
           if [[ "${{ matrix.goos }}" == "windows" ]]; then
-            cp "dist-bridge/yingce-bridge-${{ matrix.target }}.exe" "dist-bridge/yingce-bridge_${VERSION}_windows_amd64.exe"
+            cp "dist-bridge/gotocanvas-bridge-${{ matrix.target }}.exe" "dist-bridge/gotocanvas-bridge_${VERSION}_windows_amd64.exe"
           else
             mkdir -p stage-mac
-            cp "dist-bridge/yingce-bridge-${{ matrix.target }}" stage-mac/yingce-bridge
-            tar -czf "dist-bridge/yingce-bridge_${VERSION}_darwin_${{ matrix.goarch }}.tar.gz" -C stage-mac yingce-bridge
+            cp "dist-bridge/gotocanvas-bridge-${{ matrix.target }}" stage-mac/gotocanvas-bridge
+            tar -czf "dist-bridge/gotocanvas-bridge_${VERSION}_darwin_${{ matrix.goarch }}.tar.gz" -C stage-mac gotocanvas-bridge
           fi
 
       - uses: oven-sh/setup-bun@v2
@@ -129,18 +129,18 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
           VERSION="${GITHUB_REF_NAME#bridge-v}"
-          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.1"; fi
-          APP_PATH="yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/Yingce Bridge.app"
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.2"; fi
+          APP_PATH="yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/GO TO CANVAS Bridge.app"
           STAGE_DIR="$(mktemp -d)"
           if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
             codesign --force --deep --sign - "$APP_PATH"
           fi
-          cp -R "$APP_PATH" "$STAGE_DIR/Yingce Bridge.app"
+          cp -R "$APP_PATH" "$STAGE_DIR/GO TO CANVAS Bridge.app"
           ln -s /Applications "$STAGE_DIR/Applications"
           DMG_ARCH="${{ matrix.goarch }}"
           if [[ "$DMG_ARCH" == "arm64" ]]; then DMG_ARCH="aarch64"; fi
           if [[ "$DMG_ARCH" == "amd64" ]]; then DMG_ARCH="x64"; fi
-          hdiutil create -volname "Yingce Bridge" -srcfolder "$STAGE_DIR" -ov -format UDZO "dist-bridge/Yingce-Bridge_${VERSION}_${DMG_ARCH}.dmg"
+          hdiutil create -volname "GO TO CANVAS Bridge" -srcfolder "$STAGE_DIR" -ov -format UDZO "dist-bridge/GO-TO-CANVAS-Bridge_${VERSION}_${DMG_ARCH}.dmg"
           rm -rf "$STAGE_DIR"
 
       - name: Collect desktop installers
@@ -148,8 +148,8 @@ jobs:
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#bridge-v}"
-          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.1"; fi
-          cp yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe "dist-bridge/Yingce-Bridge_${VERSION}_x64-setup.exe"
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.2"; fi
+          cp yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe "dist-bridge/GO-TO-CANVAS-Bridge_${VERSION}_x64-setup.exe"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -167,17 +167,21 @@ jobs:
           path: release-assets
           merge-multiple: true
       - name: Copy install scripts and generate SHA256SUMS
+        id: release
         run: |
+          echo "version=${GITHUB_REF_NAME#bridge-v}" >> "$GITHUB_OUTPUT"
           cp scripts/bridge/install.sh scripts/bridge/install.ps1 release-assets/
           cd release-assets
           sha256sum * > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*
+          name: GO TO CANVAS Bridge ${{ steps.release.outputs.version }}
           prerelease: true
           make_latest: "false"
           fail_on_unmatched_files: true
           body: |
-            GO TO CANVAS 本地连接客户端（预发布版）
+            GO TO CANVAS Bridge 本地连接客户端（预发布版）
             提供 macOS、Windows 桌面安装包和 macOS、Windows、Linux 命令行版。
+            新命令为 `gotocanvas-bridge`。升级时请先退出旧版，原配对与授权目录会继续使用。接入本地 Agent 时请按新版指南更新 MCP 配置和 Skill。
             本版未配置商业代码签名，首次启动可能收到系统提示。安装前请核对校验清单。

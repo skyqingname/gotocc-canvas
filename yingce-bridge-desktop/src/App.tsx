@@ -239,7 +239,7 @@ function renderCommandIcon(kind: CommandKind, size = 15) {
 }
 
 function connMeta(state: string): { label: string; tone: "ok" | "warn" | "danger" | "" } {
-    if (state === "connected") return { label: "已连接在线影策", tone: "ok" };
+    if (state === "connected") return { label: "已连接 GO TO CANVAS", tone: "ok" };
     if (state === "connecting") return { label: "正在连接…", tone: "warn" };
     if (state === "revoked") return { label: "设备已被撤销", tone: "danger" };
     if (state === "unpaired") return { label: "尚未绑定账号", tone: "" };
@@ -275,7 +275,7 @@ function tryParseObject(raw?: string): Record<string, unknown> | null {
 
 function accountDisplay(binding?: BindingInfo | null): { title: string; subtitle: string; initial: string; synced: boolean } {
     if (!binding) {
-        return { title: "未登录绑定", subtitle: "点击绑定连接你的在线影策账号", initial: "", synced: false };
+        return { title: "未登录绑定", subtitle: "连接你的 GO TO CANVAS 账号", initial: "", synced: false };
     }
     const name = binding.userDisplayName?.trim() || binding.username?.trim();
     const host = extractHost(binding.serverOrigin);
@@ -561,7 +561,7 @@ export default function App() {
     };
 
     const handlePickFolder = async () => {
-        const picked = await openDialog({ directory: true, multiple: false, title: "选择允许影策 Bridge 访问的工作目录" });
+        const picked = await openDialog({ directory: true, multiple: false, title: "选择允许 GO TO CANVAS Bridge 访问的工作目录" });
         if (typeof picked === "string") setNewPath(picked);
     };
 
@@ -732,8 +732,8 @@ export default function App() {
                 <div className="sidebar-brand">
                     <BrandMark />
                     <div className="brand-copy">
-                        <span className="brand-title">影策 Bridge</span>
-                        <span className="brand-sub">v2.0.0-alpha.1</span>
+                        <span className="brand-title">GO TO CANVAS</span>
+                        <span className="brand-sub">Bridge · v2.0.0-alpha.2</span>
                     </div>
                 </div>
 
@@ -908,7 +908,7 @@ export default function App() {
                                                         </button>
                                                     </>
                                                 ) : (
-                                                    <span>输入在线影策地址，完成浏览器确认即可把这台电脑接入你的账号。</span>
+                                                    <span>输入 GO TO CANVAS 站点地址，完成浏览器确认即可把这台电脑接入你的账号。</span>
                                                 )}
                                             </div>
                                         </div>
@@ -938,10 +938,10 @@ export default function App() {
 
                                 {!status.binding || showPairForm || connState === "revoked" ? (
                                     <div className="pair-bar">
-                                        <input className="input mono grow" value={serverOrigin} onChange={(e) => setServerOrigin(e.target.value)} placeholder="https://your-yingce-domain" />
+                                        <input className="input mono grow" value={serverOrigin} onChange={(e) => setServerOrigin(e.target.value)} placeholder="https://huabu.gotocc.xyz" />
                                         <button className="btn primary" onClick={() => void handlePair()}>
                                             <KeyRound size={14} />
-                                            <span>{status.binding ? "发起新绑定" : "绑定影策账号"}</span>
+                                            <span>{status.binding ? "发起新绑定" : "绑定 GO TO CANVAS 账号"}</span>
                                         </button>
                                     </div>
                                 ) : null}
@@ -1006,7 +1006,7 @@ export default function App() {
                                         </button>
                                     </div>
                                     {attempts.length === 0 ? (
-                                        <EmptyBox icon={<Activity size={18} />} title="暂无任务动态" description="在在线影策发起探测、剪映草稿或算力任务后会实时出现在这里。" />
+                                        <EmptyBox icon={<Activity size={18} />} title="暂无任务动态" description="在 GO TO CANVAS 发起探测、剪映草稿或算力任务后会实时出现在这里。" />
                                     ) : (
                                         <div className="compact-list">
                                             {attempts.slice(0, 5).map((a) => {
@@ -1173,7 +1173,7 @@ export default function App() {
 
                                     {filteredAttempts.length === 0 ? (
                                         <section className="card">
-                                            <EmptyBox icon={<Activity size={20} />} title="没有匹配的任务" description={counts.total === 0 ? "绑定账号并在影策网页端发起探测或本地任务后，这里会实时展示进度和输出日志。" : "试试切换上方筛选条件或清空搜索关键词。"} />
+                                            <EmptyBox icon={<Activity size={20} />} title="没有匹配的任务" description={counts.total === 0 ? "绑定账号并在 GO TO CANVAS 网页端发起探测或本地任务后，这里会实时展示进度和输出日志。" : "试试切换上方筛选条件或清空搜索关键词。"} />
                                         </section>
                                     ) : (
                                         <div className="split-pane">
@@ -1288,7 +1288,7 @@ export default function App() {
                     {/* ==================== 3. 信任范围 ==================== */}
                     {tab === "trust" && !grant ? (
                         <section className="card">
-                            <EmptyBox icon={<ShieldCheck size={20} />} title="正在连接本机守护进程…" description="影策 Bridge 正在初始化本地信任策略，请稍候片刻。" />
+                            <EmptyBox icon={<ShieldCheck size={20} />} title="正在连接本机守护进程…" description="GO TO CANVAS Bridge 正在初始化本地信任策略，请稍候片刻。" />
                         </section>
                     ) : null}
 
@@ -1301,7 +1301,7 @@ export default function App() {
                                             <Terminal size={15} />
                                             <span>Shell 执行模式</span>
                                         </h2>
-                                        <p className="card-sub">选择在线影策 Agent 可以使用的本地命令边界。命令行与第三方工具以当前系统用户权限运行。</p>
+                                        <p className="card-sub">选择小布 可以使用的本地命令边界。命令行与第三方工具以当前系统用户权限运行。</p>
                                     </div>
                                 </div>
 
@@ -1572,7 +1572,7 @@ export default function App() {
                                             <Sparkles size={15} />
                                             <span>ComfyUI 算力桥接</span>
                                         </h2>
-                                        <p className="card-sub">调度本机 GPU 跑工作流并自动回传产物至影策中转区，供另一台剪辑机直接拉取。</p>
+                                        <p className="card-sub">调度本机 GPU 跑工作流并自动回传产物至 GO TO CANVAS 中转区，供另一台剪辑机直接拉取。</p>
                                     </div>
                                     <div className="row" style={{ flexWrap: "nowrap" }}>
                                         <span className={`tag ${adapterDetect?.comfyuiOnline ? "ok" : ""}`}>{adapterDetect?.comfyuiOnline ? "8188 在线" : "未检测到 8188"}</span>
@@ -1624,7 +1624,7 @@ export default function App() {
                             ) : (
                                 <>
                                     {mcpConfig.servers.length === 0 ? (
-                                        <EmptyBox icon={<Wrench size={20} />} title="尚未配置本地工具服务" description="接入 Blender、Playwright、Filesystem 或自建 MCP 后，在线影策 Agent 可在白名单内调用。" />
+                                        <EmptyBox icon={<Wrench size={20} />} title="尚未配置本地工具服务" description="接入 Blender、Playwright、Filesystem 或自建 MCP 后，小布 可在白名单内调用。" />
                                     ) : (
                                         <div className="list">
                                             {mcpConfig.servers.map((srv, idx) => (

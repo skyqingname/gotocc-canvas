@@ -1,11 +1,11 @@
 ﻿$ErrorActionPreference = "Stop"
 
-$Version = if ($env:YINGCE_BRIDGE_VERSION) { $env:YINGCE_BRIDGE_VERSION } else { "2.0.0-alpha.1" }
-$BaseUrl = if ($env:YINGCE_BRIDGE_BASE_URL) { $env:YINGCE_BRIDGE_BASE_URL.TrimEnd("/") } else { "https://github.com/skyqingname/gotocc-canvas/releases/download/bridge-v$Version" }
-$InstallDir = if ($env:YINGCE_BRIDGE_INSTALL_DIR) { $env:YINGCE_BRIDGE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "YingceBridge\bin" }
+$Version = if ($env:GOTOCANVAS_BRIDGE_VERSION) { $env:GOTOCANVAS_BRIDGE_VERSION } elseif ($env:YINGCE_BRIDGE_VERSION) { $env:YINGCE_BRIDGE_VERSION } else { "2.0.0-alpha.2" }
+$BaseUrl = if ($env:GOTOCANVAS_BRIDGE_BASE_URL) { $env:GOTOCANVAS_BRIDGE_BASE_URL.TrimEnd("/") } elseif ($env:YINGCE_BRIDGE_BASE_URL) { $env:YINGCE_BRIDGE_BASE_URL.TrimEnd("/") } else { "https://github.com/skyqingname/gotocc-canvas/releases/download/bridge-v$Version" }
+$InstallDir = if ($env:GOTOCANVAS_BRIDGE_INSTALL_DIR) { $env:GOTOCANVAS_BRIDGE_INSTALL_DIR } elseif ($env:YINGCE_BRIDGE_INSTALL_DIR) { $env:YINGCE_BRIDGE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "GoToCanvasBridge\bin" }
 
-$Asset = "yingce-bridge_${Version}_windows_amd64.exe"
-$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("yingce-bridge-" + [System.Guid]::NewGuid().ToString("N"))
+$Asset = "gotocanvas-bridge_${Version}_windows_amd64.exe"
+$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gotocanvas-bridge-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TmpDir | Out-Null
 
 try {
@@ -22,10 +22,11 @@ try {
     if ($Expected -ne $Actual) { throw "SHA256 校验失败: expected=$Expected actual=$Actual" }
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    $Target = Join-Path $InstallDir "yingce-bridge.exe"
+    $Target = Join-Path $InstallDir "gotocanvas-bridge.exe"
     Move-Item -Force -Path $BinPath -Destination $Target
+    if (($env:Path -split ';') -notcontains $InstallDir) { $env:Path = "$InstallDir;$env:Path" }
     Write-Host "安装完成: $Target"
-    Write-Host "下一步: & `"$Target`" login --server <画布站点地址>"
+    Write-Host "下一步: & `"$Target`" login --server https://huabu.gotocc.xyz"
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TmpDir
 }

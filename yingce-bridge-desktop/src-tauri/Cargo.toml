@@ -1,11 +1,11 @@
 [package]
-name = "yingce-bridge-desktop"
-version = "2.0.0-alpha.1"
-description = "Thin Tauri 2 desktop control shell for yingce-bridge"
+name = "gotocanvas-bridge-desktop"
+version = "2.0.0-alpha.2"
+description = "GO TO CANVAS Bridge desktop client"
 edition = "2021"
 
 [lib]
-name = "yingce_bridge_desktop_lib"
+name = "gotocanvas_bridge_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

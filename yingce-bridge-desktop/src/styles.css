@@ -101,6 +101,8 @@ body,
 }
 
 .brand-mark {
+    --accent: #7149ed;
+    --accent-fg: white;
     width: 28px;
     height: 28px;
     border-radius: 8px;

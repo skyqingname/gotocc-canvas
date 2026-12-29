@@ -25,7 +25,7 @@ export function commandMeta(cmd: string): { title: string; subtitle: string; ton
         case "media.inspect":
             return { title: "媒体文件质检分析", subtitle: "检查分辨率、帧率、时长与音轨", tone: "cyan", kind: "media" };
         default:
-            return { title: cmd || "本地任务", subtitle: "来自在线影策的任务", tone: "neutral", kind: "mcp" };
+            return { title: cmd || "本地任务", subtitle: "来自 GO TO CANVAS 的任务", tone: "neutral", kind: "mcp" };
     }
 }
 
