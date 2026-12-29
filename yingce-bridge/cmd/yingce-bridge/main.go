@@ -29,7 +29,7 @@ import (
 	"yingce/bridge/internal/updater"
 )
 
-const version = "2.0.0-alpha.1"
+const version = "2.0.0-alpha.2"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -44,7 +44,9 @@ func main() {
 	var err error
 	switch cmd {
 	case "version", "--version", "-v":
-		fmt.Printf("yingce-bridge %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+		fmt.Printf("GO TO CANVAS Bridge %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
+	case "config-dir":
+		fmt.Println(identity.DefaultDir())
 	case "login":
 		err = runLogin(ctx, args)
 	case "start":
@@ -76,22 +78,23 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Println(`yingce-bridge - 影策本地执行桥接客户端 (2.0)
+	fmt.Println(`GO TO CANVAS Bridge · 本地连接
 
 用法:
-  yingce-bridge login --server <https://your-yingce> [--name <设备名>]
-  yingce-bridge start                 启动后台守护进程（无头 Linux / 终端模式）
-  yingce-bridge desktop-serve         供 Tauri 2 桌面壳以 sidecar 模式启动
-  yingce-bridge status                查看当前绑定与本地信任范围摘要
-  yingce-bridge doctor                自检本地环境、密钥库、MCP 与软件探测
-  yingce-bridge grant show            查看本机信任范围
-  yingce-bridge grant add-root <alias> <path> [--shell]
-  yingce-bridge grant shell <off|workspace_confirm|trusted_presets> [--timeout 120]
-  yingce-bridge mcp                   以 stdio MCP 服务暴露在线影策画布给 Codex / Claude Code
-  yingce-bridge mcp-config            打印 Codex / Claude Code 一键接入命令
-  yingce-bridge skill install-self --target <claude|codex|cursor|generic>
-  yingce-bridge update --base-url <url>
-  yingce-bridge version`)
+  gotocanvas-bridge login --server <https://huabu.gotocc.xyz> [--name <设备名>]
+  gotocanvas-bridge start                 启动后台守护进程（无头 Linux / 终端模式）
+  gotocanvas-bridge desktop-serve         供 Tauri 2 桌面壳以 sidecar 模式启动
+  gotocanvas-bridge status                查看当前绑定与本地信任范围摘要
+  gotocanvas-bridge doctor                自检本地环境、密钥库、MCP 与软件探测
+  gotocanvas-bridge grant show            查看本机信任范围
+  gotocanvas-bridge grant add-root <alias> <path> [--shell]
+  gotocanvas-bridge grant shell <off|workspace_confirm|trusted_presets> [--timeout 120]
+  gotocanvas-bridge mcp                   供 Codex / Claude Code 通过 MCP 连接 GO TO CANVAS
+  gotocanvas-bridge mcp-config            打印 Codex / Claude Code 一键接入命令
+  gotocanvas-bridge skill install-self --target <claude|codex|cursor|generic>
+  gotocanvas-bridge update --base-url <url>
+  gotocanvas-bridge config-dir            显示客户端数据目录
+  gotocanvas-bridge version`)
 }
 
 func openStore() (*identity.Store, error) {
@@ -247,14 +250,14 @@ func pollPairingToken(ctx context.Context, store *identity.Store, origin, pub, i
 
 func runLogin(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	server := fs.String("server", "", "影策服务域名，例如 https://yingce.example.com")
+	server := fs.String("server", "", "GO TO CANVAS 服务域名，例如 https://huabu.gotocc.xyz")
 	name := fs.String("name", "", "设备显示名称")
 	noOpen := fs.Bool("no-browser", false, "不自动打开浏览器（无头服务器）")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *server == "" {
-		return fmt.Errorf("请指定 --server <影策域名>")
+		return fmt.Errorf("请指定 --server <GO TO CANVAS 域名>")
 	}
 	store, err := openStore()
 	if err != nil {
@@ -305,14 +308,14 @@ func runLogin(ctx context.Context, args []string) error {
 	if env.Code != 0 {
 		return fmt.Errorf("%s", env.Msg)
 	}
-	fmt.Printf("配对码: %s\n设备指纹: %s\n请在已登录影策的浏览器中确认绑定:\n  %s\n\n等待确认中…\n", env.Data.UserCode, env.Data.KeyThumbprint, env.Data.VerificationURI)
+	fmt.Printf("配对码: %s\n设备指纹: %s\n请在已登录 GO TO CANVAS 的浏览器中确认绑定:\n  %s\n\n等待确认中…\n", env.Data.UserCode, env.Data.KeyThumbprint, env.Data.VerificationURI)
 	if !*noOpen {
 		tryOpenBrowser(env.Data.VerificationURI)
 	}
 	if err := pollPairingToken(ctx, store, origin, pub, instID, bundle, env.Data.DeviceCode, time.Duration(max(env.Data.Interval, 3))*time.Second); err != nil {
 		return err
 	}
-	fmt.Println("绑定成功！运行 `yingce-bridge start` 启动后台连接，或打开桌面客户端。")
+	fmt.Println("绑定成功！运行 `gotocanvas-bridge start` 启动后台连接，或打开桌面客户端。")
 	return nil
 }
 
@@ -359,7 +362,7 @@ func runDaemon(ctx context.Context, desktopMode bool) error {
 		fmt.Println("YINGCE_BRIDGE_IPC=" + string(raw))
 		_ = os.Stdout.Sync()
 	} else {
-		slog.Info("yingce-bridge daemon started", "version", version, "home", store.Dir())
+		slog.Info("gotocanvas-bridge daemon started", "version", version, "home", store.Dir())
 	}
 
 	client.Run(ctx)
@@ -373,7 +376,7 @@ func runStatus() error {
 	}
 	b, err := store.LoadBinding()
 	if err != nil {
-		fmt.Println("状态: 未绑定（请运行 yingce-bridge login --server <影策域名>）")
+		fmt.Println("状态: 未绑定（请运行 gotocanvas-bridge login --server https://huabu.gotocc.xyz）")
 		return nil
 	}
 	l, err := ledger.Open(store.Dir())
@@ -430,7 +433,7 @@ func runGrant(args []string) error {
 	switch args[0] {
 	case "add-root":
 		if len(args) < 3 {
-			return fmt.Errorf("用法: yingce-bridge grant add-root <alias> <path> [--shell]")
+			return fmt.Errorf("用法: gotocanvas-bridge grant add-root <alias> <path> [--shell]")
 		}
 		allowShell := len(args) >= 4 && args[3] == "--shell"
 		grant.WorkspaceRoots = append(grant.WorkspaceRoots, ledger.WorkspaceGrant{
@@ -443,7 +446,7 @@ func runGrant(args []string) error {
 		return l.SaveGrant(grant)
 	case "shell":
 		if len(args) < 2 {
-			return fmt.Errorf("用法: yingce-bridge grant shell <off|workspace_confirm|trusted_presets>")
+			return fmt.Errorf("用法: gotocanvas-bridge grant shell <off|workspace_confirm|trusted_presets>")
 		}
 		mode := args[1]
 		if mode != protocol.ShellModeOff && mode != protocol.ShellModeWorkspaceConfirm && mode != protocol.ShellModeTrustedPresets {
@@ -468,19 +471,19 @@ func runMCP(ctx context.Context) error {
 func runMCPConfig() error {
 	exe, err := os.Executable()
 	if err != nil {
-		exe = "yingce-bridge"
+		exe = "gotocanvas-bridge"
 	}
-	fmt.Printf("Codex CLI:\n  codex mcp add yingce -- %q mcp\n\nClaude Code:\n  claude mcp add --scope user --transport stdio yingce -- %q mcp\n", exe, exe)
+	fmt.Printf("Codex CLI:\n  codex mcp add gotocanvas -- %q mcp\n\nClaude Code:\n  claude mcp add --scope user --transport stdio gotocanvas -- %q mcp\n", exe, exe)
 	return nil
 }
 
 func runSkill(args []string) error {
 	if len(args) == 0 || args[0] != "install-self" {
-		return fmt.Errorf("用法: yingce-bridge skill install-self --target <claude|codex|cursor|generic>")
+		return fmt.Errorf("用法: gotocanvas-bridge skill install-self --target <claude|codex|cursor|generic>")
 	}
 	fs := flag.NewFlagSet("skill install-self", flag.ContinueOnError)
 	target := fs.String("target", "claude", "目标 Agent: claude | codex | cursor | generic")
-	server := fs.String("server", "", "可选：指定影策服务域名")
+	server := fs.String("server", "", "可选：指定 GO TO CANVAS 服务域名")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -493,7 +496,7 @@ func runSkill(args []string) error {
 		}
 	}
 	if origin == "" {
-		origin = "https://your-yingce-domain"
+		origin = "https://huabu.gotocc.xyz"
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -502,31 +505,31 @@ func runSkill(args []string) error {
 	var dest string
 	switch strings.ToLower(strings.TrimSpace(*target)) {
 	case "claude":
-		dest = filepath.Join(home, ".claude", "skills", "yingce-bridge", "SKILL.md")
+		dest = filepath.Join(home, ".claude", "skills", "gotocanvas-bridge", "SKILL.md")
 	case "codex":
-		dest = filepath.Join(home, ".agents", "skills", "yingce-bridge", "SKILL.md")
+		dest = filepath.Join(home, ".agents", "skills", "gotocanvas-bridge", "SKILL.md")
 	case "cursor":
-		dest = filepath.Join(home, ".cursor", "skills", "yingce-bridge", "SKILL.md")
+		dest = filepath.Join(home, ".cursor", "skills", "gotocanvas-bridge", "SKILL.md")
 	default:
-		dest = filepath.Join(home, ".agents", "skills", "yingce-bridge", "SKILL.md")
+		dest = filepath.Join(home, ".agents", "skills", "gotocanvas-bridge", "SKILL.md")
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
 	content := fmt.Sprintf(`---
-name: yingce-bridge
-description: 通过 yingce-bridge 连接在线影策工作台（画布、素材、任务），并管理本地受控执行桥接。
+name: gotocanvas-bridge
+description: 通过 gotocanvas-bridge 连接 GO TO CANVAS 工作台（画布、素材、任务），并管理本地受控执行桥接。
 ---
 
-# yingce-bridge 使用技能
+# GO TO CANVAS Bridge 使用指南
 
 站点：%s
 
-- 绑定：yingce-bridge login --server %s
-- 状态与自检：yingce-bridge status / yingce-bridge doctor
-- Codex MCP：codex mcp add yingce -- yingce-bridge mcp
-- Claude Code MCP：claude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp
-- 工具：yingce_list_canvases / yingce_get_canvas / yingce_apply_canvas_ops / yingce_list_assets / yingce_get_task
+- 绑定：gotocanvas-bridge login --server %s
+- 状态与自检：gotocanvas-bridge status / gotocanvas-bridge doctor
+- Codex MCP：codex mcp add gotocanvas -- gotocanvas-bridge mcp
+- Claude Code MCP：claude mcp add --scope user --transport stdio gotocanvas -- gotocanvas-bridge mcp
+- 工具：gotocanvas_list_canvases / gotocanvas_get_canvas / gotocanvas_apply_canvas_ops / gotocanvas_list_assets / gotocanvas_get_task
 `, origin, origin)
 	if err := os.WriteFile(dest, []byte(content), 0o644); err != nil {
 		return err

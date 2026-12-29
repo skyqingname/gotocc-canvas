@@ -30,7 +30,7 @@ type BridgeMCPCanvasOpRequest struct {
 	Ops              []map[string]any `json:"ops"`
 }
 
-// BridgeMCPListCanvases serves `yingce-bridge mcp` using the bound device identity.
+// BridgeMCPListCanvases serves `gotocanvas-bridge mcp` using the bound device identity.
 func (s *Service) BridgeMCPListCanvases(device *model.BridgeDevice, limit int) ([]BridgeMCPCanvasSummary, error) {
 	if err := s.requireLocalBridgeEnabled(); err != nil {
 		return nil, err

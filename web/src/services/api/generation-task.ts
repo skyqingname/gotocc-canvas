@@ -138,7 +138,7 @@ type BackendToolGenerationOptions = {
     signal?: AbortSignal;
     onDelta?: (text: string) => void;
     onTaskCreated?: (task: GenerationTask) => void;
-    metadata?: { source: string; nodeId?: string; runId?: string; stage?: string };
+    metadata?: { source: string; nodeId?: string; runId?: string; stage?: string; conversationId?: string; messageId?: string };
 };
 
 // 报价和执行复用完全相同的任务协议，准备阶段不提交模型任务。

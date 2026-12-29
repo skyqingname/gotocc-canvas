@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "yingce-bridge-desktop",
+      "name": "gotocanvas-bridge-desktop",
       "dependencies": {
         "@tauri-apps/api": "~2.12.0",
         "@tauri-apps/plugin-autostart": "~2.7.0",

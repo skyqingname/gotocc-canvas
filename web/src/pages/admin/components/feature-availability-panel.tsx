@@ -150,7 +150,7 @@ const featureGroups: FeatureGroup[] = [
             },
             {
                 key: "localBridgeEnabled",
-                title: "本地连接 (yingce-bridge)",
+                title: "本地连接 · GO TO CANVAS Bridge",
                 location: "侧栏 · 本地连接",
                 description: "允许用户安装桌面桥接客户端，安全联动本机 MCP、受控 Shell 及双向画布工具。默认关闭。",
                 icon: <MonitorCog className="size-4" aria-hidden="true" />,

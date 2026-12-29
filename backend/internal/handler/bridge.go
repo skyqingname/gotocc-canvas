@@ -512,7 +512,7 @@ func RegisterBridgeRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 	})
 
-	// Bidirectional MCP proxy routes for `yingce-bridge mcp` (Codex / Claude Code / Cursor -> Online Yingce).
+	// Bidirectional MCP proxy routes for `gotocanvas-bridge mcp` (Codex / Claude Code / Cursor -> GO TO CANVAS).
 	mcpGroup := r.Group("/bridge/v1/mcp")
 	r.GET("/bridge/v1/whoami", func(c *gin.Context) {
 		dev, err := svc.AuthenticateBridgeDevice(extractBearerToken(c.GetHeader("Authorization")))

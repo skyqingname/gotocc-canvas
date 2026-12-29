@@ -10,6 +10,11 @@ import type { CanvasNodeData } from "@/types/canvas";
 
 type TaskView = "active" | "history" | "videos";
 
+// 首页可能因新任务插入而超过 30 项。只有首页之外还有未完成任务时才需要重查旧页。
+function hasUnfinishedOlderTasks(pages: GenerationTaskPage[]) {
+    return pages.some((page, index) => page.tasks.some((task, row) => (index > 0 || row >= 30) && (task.status === "queued" || task.status === "running")));
+}
+
 export function canvasWorkspaceTasksKey(userId: string | undefined, projectId: string, view: TaskView) {
     return ["canvas-workspace-tasks", getActiveUserScope(), userId, projectId, view] as const;
 }
@@ -32,17 +37,21 @@ export function useCanvasWorkspaceTasks(projectId: string, enabled: boolean, vie
         ...(view === "videos" ? { staleTime: 0 } : {}),
         refetchInterval: (current) => {
             const pages = current.state.data?.pages;
-            if (view === "videos" || (pages && pages.length > 1)) return false;
+            if (view === "videos") return false;
+            if (pages && pages.length > 1) return hasUnfinishedOlderTasks(pages) ? 10_000 : false;
             const data = pages?.[0]?.tasks;
             if (!data?.length) return 10_000;
             const hasActive = data.some((task) => (task.status === "queued" || task.status === "running") && !isInternalAgentTask(task));
             return hasActive ? 3_000 : 10_000;
         },
-        refetchOnWindowFocus: (current) => (current.state.data?.pages.length || 0) < 2,
+        refetchOnWindowFocus: (current) => {
+            const pages = current.state.data?.pages;
+            return !pages || pages.length < 2 || (view === "history" && hasUnfinishedOlderTasks(pages));
+        },
     });
 
-    // 加载历史页后只轮询首页，避免每次重放全部游标请求。
-    const pagedHistory = enabled && view === "history" && (query.data?.pages.length ?? 0) > 1;
+    // 历史页都已结束时只轮询首页，避免每次重放全部游标请求。
+    const pagedHistory = enabled && view === "history" && Boolean(query.data && query.data.pages.length > 1 && !hasUnfinishedOlderTasks(query.data.pages));
     const head = useQuery({
         queryKey: [...canvasWorkspaceTasksKey(userId, projectId, view), "latest"],
         queryFn: ({ signal }) => listGenerationTaskPage({ limit: 30, projectId, activeOnly: false }, signal),

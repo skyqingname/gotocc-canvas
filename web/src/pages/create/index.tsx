@@ -44,6 +44,7 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useImageAssistant } from "./use-image-assistant";
+import { clearImagePlan, readImagePlan, matchingImagePlan } from "./image-plan-recovery";
 import { useThemePack } from "@/themes/use-theme-pack";
 import { cn } from "@/lib/utils";
 import { useUserStore } from "@/stores/use-user-store";
@@ -288,6 +289,7 @@ export default function CreatePage() {
     );
     const preferredModel = mode === "text" ? config.textModel : mode === "image" ? config.imageModel : config.videoModel;
     const imageAssistant = useImageAssistant(config, mode === "image" && !agentMode, activeConversation?.messages, attachments);
+    const pendingImagePlan = mode === "image" && activeConversation && userId ? matchingImagePlan(activeConversationScope, activeConversation.id, activeConversation.messages.at(-1)?.id, prompt, attachments) : undefined;
     const hasPrompt = Boolean(prompt.trim());
     const modelRequirements = useMemo<ModelRequirements>(
         () => ({
@@ -456,6 +458,11 @@ export default function CreatePage() {
         const display = (items: CreationConversation[]) => {
             if (!active()) return;
             const next = items.length ? items.map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) })) : [newConversation()];
+            const plan = userId && !workspaceTeamId ? readImagePlan(scope) : undefined;
+            if (plan && !plan.lastMessageId && !next.some((item) => item.id === plan.conversationId)) {
+                if (!items.length) next[0].id = plan.conversationId;
+                else next.unshift({ ...newConversation(), id: plan.conversationId });
+            }
             remoteHistorySnapshots.current.add(next);
             conversationsRef.current = next;
             writeCreationConversationSnapshot(scope, next);
@@ -484,6 +491,16 @@ export default function CreatePage() {
             .then((items) => {
                 if (!active()) return;
                 display(items);
+                const plan = userId && !workspaceTeamId ? readImagePlan(scope) : undefined;
+                const original = plan && conversationsRef.current.find((item) => item.id === plan.conversationId);
+                if (plan && original && original.messages.at(-1)?.id === plan.lastMessageId && !promptRef.current && !attachmentsRef.current.length) {
+                    setActiveId(original.id);
+                    setMode("image");
+                    setPrompt(plan.draft.content);
+                    setAttachments(plan.draft.attachments || []);
+                    setDraftReferences(plan.draft.references || []);
+                    // 恢复输入，等用户确认后才提交图片任务。
+                }
                 setConversationStorageReady(true);
                 setHydrated(true);
                 void session.sync();
@@ -993,6 +1010,7 @@ export default function CreatePage() {
     };
 
     const clearComposer = () => {
+        clearImagePlan(activeConversationScope, activeId);
         promptRef.current = "";
         attachmentsRef.current = [];
         setPrompt("");
@@ -1172,8 +1190,20 @@ export default function CreatePage() {
                     expandedPrompt = retryImageInstruction;
                 } else {
                     setPlanningImage(true);
-                    const plan = await runtime.planCreationImage({ assistant: imageAssistant, config, history: activeConversation.messages, prompt: expandedPrompt, maxImages: maxReferences, signal: controller.signal, runId: userMessage.id });
+                    const plan = await runtime.planCreationImage({
+                        assistant: imageAssistant,
+                        config,
+                        history: activeConversation.messages,
+                        prompt: expandedPrompt,
+                        maxImages: maxReferences,
+                        signal: controller.signal,
+                        draft: userMessage,
+                        scope: activeConversationScope,
+                        conversationId: originConversationId,
+                        pending: pendingImagePlan,
+                    });
                     if (!stillHere()) throw new DOMException("会话已切换", "AbortError");
+                    if (pendingImagePlan) userMessage.id = pendingImagePlan.draft.id;
                     expandedPrompt = plan.instruction;
                     imageInputs = plan.images.map((image) => ({ ...image, previewUrl: image.dataUrl || image.url || "" }));
                     // 自动引入历史图片可能改变计费操作或输入张数。只在生图部分增加费用时再次确认。
@@ -1215,7 +1245,10 @@ export default function CreatePage() {
         }
         followLatestMessageRef.current = true;
         const assistantMessage = newMessage("assistant", "", { mode, model: selectedModel, status: mode === "text" && textStreaming ? "streaming" : "pending", settings, ...retryContext });
-        if (mode === "image") assistantMessage.imageInstruction = expandedPrompt;
+        if (mode === "image") {
+            assistantMessage.imageInstruction = expandedPrompt;
+            clearImagePlan(activeConversationScope, originConversationId);
+        }
         const updateOriginAssistant = (updater: (item: CreationMessage) => CreationMessage) => updateConversationMessage(originConversationId, assistantMessage.id, updater);
         const boundTaskIds = new Set<string>();
         const boundTaskIdsByBatchIndex = new Map<number, string>();
@@ -1577,6 +1610,7 @@ export default function CreatePage() {
                     const fallback = sortedRemaining.find((item) => item.messages.length > 0) || sortedRemaining[0] || newConversation();
                     const next = remaining.length ? remaining : [fallback];
                     await session.remove(conversation.id, next);
+                    clearImagePlan(scope, conversation.id);
                     if (session !== historySessionRef.current || scope !== getActiveUserScope()) return;
                     void session.sync();
                     conversationsRef.current = next;
@@ -1746,7 +1780,10 @@ export default function CreatePage() {
 
     const composerProps = {
         conversationId: activeConversation.id,
-        imageAssistant: mode === "image" && userId ? { name: imageAssistant.name, credits: imageAssistant.credits, problem: imageAssistant.problem, planning: planningImage } : undefined,
+        imageAssistant:
+            mode === "image" && userId
+                ? { name: imageAssistant.name, credits: pendingImagePlan ? 0 : imageAssistant.credits, problem: pendingImagePlan ? "" : imageAssistant.problem, planning: planningImage, resuming: Boolean(pendingImagePlan) }
+                : undefined,
         mode,
         prompt,
         setPrompt,

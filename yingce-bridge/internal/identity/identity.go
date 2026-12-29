@@ -42,14 +42,22 @@ type Store struct {
 }
 
 func DefaultDir() string {
+	if custom := strings.TrimSpace(os.Getenv("GOTOCANVAS_BRIDGE_HOME")); custom != "" {
+		return custom
+	}
 	if custom := strings.TrimSpace(os.Getenv("YINGCE_BRIDGE_HOME")); custom != "" {
 		return custom
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".yingce-bridge"
+		home = "."
 	}
-	return filepath.Join(home, ".yingce-bridge")
+	// Keep existing pairings, grants, ledger and the single-instance lock together.
+	legacy := filepath.Join(home, ".yingce-bridge")
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		return legacy
+	}
+	return filepath.Join(home, ".gotocanvas-bridge")
 }
 
 func NewStore(dir string) (*Store, error) {

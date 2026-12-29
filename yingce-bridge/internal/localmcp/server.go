@@ -16,11 +16,11 @@ import (
 )
 
 // ServeStdio runs a bidirectional MCP server over stdio so local Codex / Claude Code / Cursor
-// can read and modify Online Yingce canvases using the exact same paired device credential.
+// can read and modify GO TO CANVAS canvases using the exact same paired device credential.
 func ServeStdio(ctx context.Context, store *identity.Store) error {
 	binding, err := store.LoadBinding()
 	if err != nil || binding.DeviceID == "" {
-		return fmt.Errorf("尚未绑定影策账号，请先运行 yingce-bridge login 或在桌面客户端完成绑定")
+		return fmt.Errorf("尚未绑定 GO TO CANVAS 账号，请先运行 gotocanvas-bridge login 或在桌面客户端完成绑定")
 	}
 	bundle, _, err := store.LoadSecrets(binding.ServerOrigin)
 	if err != nil || bundle.AccessToken == "" {
@@ -32,11 +32,11 @@ func ServeStdio(ctx context.Context, store *identity.Store) error {
 		http:    &http.Client{Timeout: 30 * time.Second},
 	}
 
-	server := mcp.NewServer(&mcp.Implementation{Name: "yingce-bridge", Version: "2.0.0-alpha.1"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "gotocanvas-bridge", Version: "2.0.0-alpha.2"}, nil)
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "yingce_list_canvases",
-		Description: "列出当前绑定影策账号下的在线画布摘要",
+		Name:        "gotocanvas_list_canvases",
+		Description: "列出当前绑定 GO TO CANVAS 账号下的在线画布摘要",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
 		Limit int `json:"limit,omitempty" jsonschema:"返回数量上限（默认20，最大50）"`
 	}) (*mcp.CallToolResult, any, error) {
@@ -52,7 +52,7 @@ func ServeStdio(ctx context.Context, store *identity.Store) error {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "yingce_get_canvas",
+		Name:        "gotocanvas_get_canvas",
 		Description: "读取指定在线画布的节点、连线摘要与当前 revision",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
 		CanvasID string `json:"canvasId" jsonschema:"画布 ID"`
@@ -65,7 +65,7 @@ func ServeStdio(ctx context.Context, store *identity.Store) error {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "yingce_apply_canvas_ops",
+		Name:        "gotocanvas_apply_canvas_ops",
 		Description: "先读取最新 revision。add_node 支持 nodeId、nodeType（默认 text）、title、content、assetId 或 resourceId（当前账号已入库素材）、position {x,y}、width、height。update_node 使用 nodeId 和 patch，content 会替换原富文本，prompt 修改生成提示词。connect_nodes 需要 fromNodeId、toNodeId，已有连线重复提交不增加版本。delete_node 需要 nodeId。",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
 		CanvasID         string           `json:"canvasId" jsonschema:"画布 ID"`
@@ -83,8 +83,8 @@ func ServeStdio(ctx context.Context, store *identity.Store) error {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "yingce_list_assets",
-		Description: "列出当前绑定影策账号下的在线素材元数据摘要",
+		Name:        "gotocanvas_list_assets",
+		Description: "列出当前绑定 GO TO CANVAS 账号下的在线素材元数据摘要",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
 		Limit int `json:"limit,omitempty" jsonschema:"返回数量上限（默认20，最大50）"`
 	}) (*mcp.CallToolResult, any, error) {
@@ -100,7 +100,7 @@ func ServeStdio(ctx context.Context, store *identity.Store) error {
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "yingce_get_task",
+		Name:        "gotocanvas_get_task",
 		Description: "查询指定在线生成任务的状态与进度",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
 		TaskID string `json:"taskId" jsonschema:"任务 ID"`

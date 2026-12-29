@@ -22,51 +22,51 @@ function detectDesktopOs(): DesktopOsTab {
 
 export function buildBridgeSkillMarkdown(origin: string) {
     return `---
-name: yingce-bridge
-description: 通过 yingce-bridge 连接在线 GO TO CANVAS 工作台（画布、素材、任务），并管理本地受控执行桥接。
+name: gotocanvas-bridge
+description: 通过 gotocanvas-bridge 连接在线 GO TO CANVAS 工作台（画布、素材、任务），并管理本地受控执行桥接。
 ---
 
-# yingce-bridge 使用技能
+# GO TO CANVAS Bridge 使用指南
 
 本技能用于让本地 Agent（Claude Code、Codex CLI、Cursor、Windsurf 等）安全接入 GO TO CANVAS 在线工作台（${origin}）。
 
 ## 1. 检查安装与绑定状态
 
-先确认本机已安装并绑定 \`yingce-bridge\`：
+先确认本机已安装并绑定 \`gotocanvas-bridge\`：
 
 \`\`\`bash
-yingce-bridge version
-yingce-bridge status
-yingce-bridge doctor
+gotocanvas-bridge version
+gotocanvas-bridge status
+gotocanvas-bridge doctor
 \`\`\`
 
 若尚未绑定，提示用户执行：
 
 \`\`\`bash
-yingce-bridge login --server ${origin}
+gotocanvas-bridge login --server ${origin}
 \`\`\`
 
 并在浏览器打开配对页面核对服务域名与 Ed25519 公钥指纹后确认绑定。**绝不要向用户索要登录密码或 Cookie。**
 
 ## 2. 双向接入：通过 MCP 操作在线画布
 
-- **Codex CLI**: \`codex mcp add yingce -- yingce-bridge mcp\`
-- **Claude Code**: \`claude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp\`
+- **Codex CLI**: \`codex mcp add gotocanvas -- gotocanvas-bridge mcp\`
+- **Claude Code**: \`claude mcp add --scope user --transport stdio gotocanvas -- gotocanvas-bridge mcp\`
 
 可用工具：
-1. \`yingce_list_canvases\`：列出当前账号在线画布摘要与 \`revision\`。
-2. \`yingce_get_canvas\`：读取指定画布节点、连线摘要与最新 \`revision\`。
-3. \`yingce_apply_canvas_ops\`：带 \`expectedRevision\` 乐观锁批量修改画布（\`add_node\` / \`update_node\` / \`connect_nodes\` / \`delete_node\`）。修改前务必先调用 \`yingce_get_canvas\` 获取最新 \`revision\`。
-4. \`yingce_list_assets\`：列出当前账号素材元数据摘要。
-5. \`yingce_get_task\`：查询在线任务进度与状态。
+1. \`gotocanvas_list_canvases\`：列出当前账号在线画布摘要与 \`revision\`。
+2. \`gotocanvas_get_canvas\`：读取指定画布节点、连线摘要与最新 \`revision\`。
+3. \`gotocanvas_apply_canvas_ops\`：带 \`expectedRevision\` 乐观锁批量修改画布（\`add_node\` / \`update_node\` / \`connect_nodes\` / \`delete_node\`）。修改前务必先调用 \`gotocanvas_get_canvas\` 获取最新 \`revision\`。
+4. \`gotocanvas_list_assets\`：列出当前账号素材元数据摘要。
+5. \`gotocanvas_get_task\`：查询在线任务进度与状态。
 
 ## 3. 让在线云端 Agent 调用本机（信任包络规则）
 
 \`\`\`bash
-yingce-bridge grant show
-yingce-bridge grant add-root work /path/to/workspace --shell
-yingce-bridge grant shell workspace_confirm
-yingce-bridge start
+gotocanvas-bridge grant show
+gotocanvas-bridge grant add-root work /path/to/workspace --shell
+gotocanvas-bridge grant shell workspace_confirm
+gotocanvas-bridge start
 \`\`\`
 
 ## 4. 安全边界提醒
@@ -81,14 +81,14 @@ yingce-bridge start
 
 export function downloadBridgeSkillZip(origin: string): boolean {
     const skillMarkdown = buildBridgeSkillMarkdown(origin);
-    const zipped = zipSync({ "yingce-bridge/SKILL.md": strToU8(skillMarkdown) });
+    const zipped = zipSync({ "gotocanvas-bridge/SKILL.md": strToU8(skillMarkdown) });
     const buffer = new ArrayBuffer(zipped.byteLength);
     new Uint8Array(buffer).set(zipped);
     const blob = new Blob([buffer], { type: "application/zip" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "yingce-bridge-skill.zip";
+    link.download = "gotocanvas-bridge-skill.zip";
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -199,7 +199,7 @@ export function BridgeUsageGuide({
     const handleDownloadSkillZip = () => {
         try {
             downloadBridgeSkillZip(origin);
-            message.success("已下载 yingce-bridge-skill.zip");
+            message.success("已下载 gotocanvas-bridge-skill.zip");
         } catch {
             message.error("打包下载失败，请先点击在线预览后复制内容");
         }
@@ -209,7 +209,7 @@ export function BridgeUsageGuide({
         if (cliOs === "windows") {
             return {
                 title: "Windows PowerShell 一键安装（自动校验 SHA256）",
-                code: `irm ${installPsUrl} | iex\n\n# 验证安装\n& "$env:LOCALAPPDATA\\YingceBridge\\bin\\yingce-bridge.exe" --version`,
+                code: `irm ${installPsUrl} | iex\n\n# 验证安装\n& "$env:LOCALAPPDATA\\GoToCanvasBridge\\bin\\gotocanvas-bridge.exe" --version`,
             };
         }
         if (cliOs === "installer") {
@@ -220,30 +220,30 @@ export function BridgeUsageGuide({
         }
         return {
             title: "macOS / Linux 一键安装（自动校验 SHA256）",
-            code: `curl -fsSL ${installShUrl} | sh\nexport PATH="$HOME/.local/bin:$PATH"\n\n# 验证安装\nyingce-bridge --version`,
+            code: `curl -fsSL ${installShUrl} | sh\nexport PATH="$HOME/.local/bin:$PATH"\n\n# 验证安装\ngotocanvas-bridge --version`,
         };
     })();
 
     const agentMeta: Record<AgentTab, { hint: string; title: string; code: string }> = {
         claude: {
-            hint: "安装到 ~/.claude/skills/yingce-bridge/SKILL.md 并挂载 MCP，新建会话即可自动识别。",
+            hint: "安装到 ~/.claude/skills/gotocanvas-bridge/SKILL.md 并挂载 MCP，新建会话即可自动识别。",
             title: "Claude Code Skill 与 MCP 安装命令",
-            code: `yingce-bridge skill install-self --target claude\n\n# 挂载双向 MCP（让 Claude Code 操作在线画布）\nclaude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.claude/skills/yingce-bridge\ncurl -fsSL ${skillUrl} -o ~/.claude/skills/yingce-bridge/SKILL.md`,
+            code: `gotocanvas-bridge skill install-self --target claude\n\n# 挂载双向 MCP（让 Claude Code 操作在线画布）\nclaude mcp add --scope user --transport stdio gotocanvas -- gotocanvas-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.claude/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.claude/skills/gotocanvas-bridge/SKILL.md`,
         },
         codex: {
-            hint: "安装到 ~/.agents/skills/yingce-bridge/SKILL.md 并向 Codex CLI 注册 yingce MCP。",
+            hint: "安装到 ~/.agents/skills/gotocanvas-bridge/SKILL.md 并向 Codex CLI 注册 GO TO CANVAS MCP。",
             title: "Codex CLI Skill 与 MCP 安装命令",
-            code: `yingce-bridge skill install-self --target codex\n\n# 挂载双向 MCP（让 Codex 操作在线画布）\ncodex mcp add yingce -- yingce-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.agents/skills/yingce-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/yingce-bridge/SKILL.md`,
+            code: `gotocanvas-bridge skill install-self --target codex\n\n# 挂载双向 MCP（让 Codex 操作在线画布）\ncodex mcp add gotocanvas -- gotocanvas-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.agents/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/gotocanvas-bridge/SKILL.md`,
         },
         cursor: {
-            hint: "安装到 ~/.cursor/skills/yingce-bridge/SKILL.md；MCP 配置也可在 Cursor Settings → MCP 中添加 yingce-bridge mcp。",
+            hint: "安装到 ~/.cursor/skills/gotocanvas-bridge/SKILL.md；MCP 配置也可在 Cursor Settings → MCP 中添加 gotocanvas-bridge mcp。",
             title: "Cursor / Windsurf Skill 安装命令",
-            code: `yingce-bridge skill install-self --target cursor\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.cursor/skills/yingce-bridge\ncurl -fsSL ${skillUrl} -o ~/.cursor/skills/yingce-bridge/SKILL.md\n\n# 打印本机可执行文件路径供 Cursor MCP 填写\nyingce-bridge mcp-config`,
+            code: `gotocanvas-bridge skill install-self --target cursor\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.cursor/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.cursor/skills/gotocanvas-bridge/SKILL.md\n\n# 打印本机可执行文件路径供 Cursor MCP 填写\ngotocanvas-bridge mcp-config`,
         },
         generic: {
             hint: "适用于 Antigravity / OpenClaw 及其他兼容 SKILL.md 与 stdio MCP 的 Agent 客户端。",
             title: "通用 Agent Skill 与 MCP 配置",
-            code: `yingce-bridge skill install-self --target generic\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.agents/skills/yingce-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/yingce-bridge/SKILL.md\n\n# 查看 stdio MCP 启动命令\nyingce-bridge mcp-config`,
+            code: `gotocanvas-bridge skill install-self --target generic\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.agents/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/gotocanvas-bridge/SKILL.md\n\n# 查看 stdio MCP 启动命令\ngotocanvas-bridge mcp-config`,
         },
     };
 
@@ -273,7 +273,7 @@ export function BridgeUsageGuide({
                         <h2>完整使用指南</h2>
                         {release?.version ? <span className="bridge-chip is-mono">v{release.version}</span> : null}
                     </div>
-                    <p className="bridge-guide-subtitle">同一台已绑定设备（yingce-bridge）同时支持「桌面客户端 + MCP 双向联动」和「CLI + Skill」两种接入方式，按场景任选其一或同时使用。</p>
+                    <p className="bridge-guide-subtitle">GO TO CANVAS Bridge 支持桌面客户端和命令行两种接入方式，同一台设备只需绑定一次。</p>
                 </div>
                 {showPreviewButton ? (
                     <div className="bridge-guide-header-actions">
@@ -306,10 +306,10 @@ export function BridgeUsageGuide({
                         <GuideStep
                             id={sid(1)}
                             index={1}
-                            title="安装 yingce-bridge CLI"
+                            title="安装 GO TO CANVAS Bridge 命令行版"
                             description={
                                 <>
-                                    安装单文件可执行程序到 <code>~/.local/bin/yingce-bridge</code>（Windows 为 <code>%LOCALAPPDATA%\YingceBridge\bin</code>），零运行时依赖，自动校验 <code>SHA256SUMS</code>。
+                                    安装单文件可执行程序到 <code>~/.local/bin/gotocanvas-bridge</code>（Windows 为 <code>%LOCALAPPDATA%\GoToCanvasBridge\bin</code>），零运行时依赖，自动校验 <code>SHA256SUMS</code>。
                                 </>
                             }
                         >
@@ -340,7 +340,7 @@ export function BridgeUsageGuide({
                     >
                         <CodeCard
                             title="终端登录与环境自检"
-                            code={`yingce-bridge login --server ${origin}\nyingce-bridge status\nyingce-bridge doctor\n\n# 无头 Linux / GPU 算力机（不自动拉起浏览器）\nyingce-bridge login --server ${origin} --no-browser`}
+                            code={`gotocanvas-bridge login --server ${origin}\ngotocanvas-bridge status\ngotocanvas-bridge doctor\n\n# 无头 Linux / GPU 算力机（不自动拉起浏览器）\ngotocanvas-bridge login --server ${origin} --no-browser`}
                             cardKey="cli-login"
                             copiedKey={copiedKey}
                             onCopy={handleCopy}
@@ -378,7 +378,7 @@ export function BridgeUsageGuide({
                     >
                         <CodeCard
                             title="授权工作目录、开启确认模式并启动"
-                            code={`# 添加一个工作目录别名（绝对路径绝不上传云端）\nyingce-bridge grant add-root work /path/to/workspace --shell\n\n# 切换 Shell 模式：off | workspace_confirm | trusted_presets\nyingce-bridge grant shell workspace_confirm\nyingce-bridge grant show\n\n# 启动长连接守护进程（之后回到本页即可看到设备在线）\nyingce-bridge start`}
+                            code={`# 添加一个工作目录别名（绝对路径绝不上传云端）\ngotocanvas-bridge grant add-root work /path/to/workspace --shell\n\n# 切换 Shell 模式：off | workspace_confirm | trusted_presets\ngotocanvas-bridge grant shell workspace_confirm\ngotocanvas-bridge grant show\n\n# 启动长连接守护进程（之后回到本页即可看到设备在线）\ngotocanvas-bridge start`}
                             cardKey="cli-grant"
                             copiedKey={copiedKey}
                             onCopy={handleCopy}
@@ -388,16 +388,7 @@ export function BridgeUsageGuide({
             ) : (
                 <div className="bridge-guide-stepper">
                     {downloadReady && (
-                        <GuideStep
-                            id={sid(1)}
-                            index={1}
-                            title="下载并安装 Bridge 桌面客户端"
-                            description={
-                                <>
-                                    桌面版内置 <code>yingce-bridge</code> 核心与系统托盘，关闭窗口后仍后台保活；Linux 无头 GPU 算力机请切至一键脚本安装。
-                                </>
-                            }
-                        >
+                        <GuideStep id={sid(1)} index={1} title="下载并安装 GO TO CANVAS Bridge 桌面客户端" description={<>桌面版关闭窗口后仍在系统托盘运行。Linux 用户请使用命令行安装脚本。</>}>
                             <div className="bridge-segmented" role="tablist" aria-label="桌面系统">
                                 <button type="button" role="tab" aria-selected={desktopOs === "windows"} className={`bridge-seg-btn is-sm ${desktopOs === "windows" ? "is-active" : ""}`} onClick={() => setDesktopOs("windows")}>
                                     Windows (.exe)
@@ -429,7 +420,7 @@ export function BridgeUsageGuide({
                             ) : desktopOs === "linux" ? (
                                 <CodeCard
                                     title="Linux 无头算力机一键安装"
-                                    code={`curl -fsSL ${installShUrl} | sh\nexport PATH="$HOME/.local/bin:$PATH"\nyingce-bridge login --server ${origin} --no-browser\nyingce-bridge start`}
+                                    code={`curl -fsSL ${installShUrl} | sh\nexport PATH="$HOME/.local/bin:$PATH"\ngotocanvas-bridge login --server ${origin} --no-browser\ngotocanvas-bridge start`}
                                     cardKey="desk-linux-sh"
                                     copiedKey={copiedKey}
                                     onCopy={handleCopy}
@@ -461,18 +452,18 @@ export function BridgeUsageGuide({
                         title="在桌面端「信任范围 / 本地 MCP」配置能力"
                         description={
                             <>
-                                通过原生文件夹选择器添加工作目录别名，按需开启 Shell 确认模式；如需让在线 Agent 调用本机软件，可在 <code>~/.yingce-bridge/mcp.json</code> 配置本地 stdio MCP（Windows 建议直填 <code>node.exe</code> 入口而非{" "}
-                                <code>npx.cmd</code>）。
+                                选择工作目录，按需开启 Shell 确认模式。要让小布调用本机软件，可在客户端数据目录的 <code>mcp.json</code> 配置本地 stdio MCP。已安装命令行版时，可运行 <code>gotocanvas-bridge config-dir</code> 查看目录。Windows 建议直填{" "}
+                                <code>node.exe</code> 入口而非 <code>npx.cmd</code>。
                             </>
                         }
                     >
-                        <CodeCard title="本地 MCP 配置示例 (~/.yingce-bridge/mcp.json)" code={mcpJsonExample} cardKey="desk-mcp-json" copiedKey={copiedKey} onCopy={handleCopy} />
+                        <CodeCard title="本地 MCP 配置示例 (mcp.json)" code={mcpJsonExample} cardKey="desk-mcp-json" copiedKey={copiedKey} onCopy={handleCopy} />
                     </GuideStep>
 
-                    <GuideStep id={sid(4)} index={4} title="开始使用（双向联动）" description="绑定完成后刷新上方设备列表即可看到「在线」绿点：在线云端 Agent 会自动看到本地能力；如需反向让 Codex / Claude Code 操作在线画布，复制下方命令即可。" last>
+                    <GuideStep id={sid(4)} index={4} title="开始使用（双向联动）" description="绑定后刷新设备列表即可查看在线状态。要让 Codex 或 Claude Code 操作画布，可使用桌面版内置程序获取接入命令，也可在安装命令行版后直接注册。" last>
                         <CodeCard
                             title="反向连接：Codex / Claude Code 操作在线画布"
-                            code={`# Codex CLI\ncodex mcp add yingce -- yingce-bridge mcp\n\n# Claude Code\nclaude mcp add --scope user --transport stdio yingce -- yingce-bridge mcp`}
+                            code={`# macOS 桌面版（安装在「应用程序」时）\n"/Applications/GO TO CANVAS Bridge.app/Contents/MacOS/gotocanvas-bridge" mcp-config\n\n# Windows 桌面版（默认安装目录，PowerShell）\n& "$env:LOCALAPPDATA\\GO TO CANVAS Bridge\\gotocanvas-bridge.exe" mcp-config\n\n# 已安装命令行版时，选择对应的注册命令\n# Codex CLI\ncodex mcp add gotocanvas -- gotocanvas-bridge mcp\n\n# Claude Code\nclaude mcp add --scope user --transport stdio gotocanvas -- gotocanvas-bridge mcp`}
                             cardKey="desk-bidi"
                             copiedKey={copiedKey}
                             onCopy={handleCopy}

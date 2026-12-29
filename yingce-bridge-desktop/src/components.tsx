@@ -4,12 +4,8 @@ import type { ReactNode } from "react";
 export function BrandMark() {
     return (
         <span className="brand-mark" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 8V6a2 2 0 0 1 2-2h2" />
-                <path d="M16 4h2a2 2 0 0 1 2 2v2" />
-                <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
-                <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
-                <rect x="9" y="9" width="6" height="6" rx="1" />
+            <svg width="22" height="22" viewBox="0 0 64 64" fill="none">
+                <path d="M49 17a22 22 0 1 0 0 30M31 32h20v22" stroke="currentColor" strokeWidth="9" strokeLinejoin="round" />
             </svg>
         </span>
     );

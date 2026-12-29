@@ -26,9 +26,9 @@ fn find_sidecar_path() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("cannot resolve app dir")?;
     let names = if cfg!(windows) {
-        vec!["yingce-bridge.exe", "yingce-bridge-x86_64-pc-windows-msvc.exe"]
+        vec!["gotocanvas-bridge.exe", "gotocanvas-bridge-x86_64-pc-windows-msvc.exe"]
     } else {
-        vec!["yingce-bridge", "yingce-bridge-aarch64-apple-darwin", "yingce-bridge-x86_64-apple-darwin"]
+        vec!["gotocanvas-bridge", "gotocanvas-bridge-aarch64-apple-darwin", "gotocanvas-bridge-x86_64-apple-darwin"]
     };
     for name in names {
         let cand = dir.join(name);
@@ -36,7 +36,7 @@ fn find_sidecar_path() -> Result<PathBuf, String> {
             return Ok(cand);
         }
     }
-    Err("未找到随包附带的 yingce-bridge sidecar 可执行文件".to_string())
+    Err("未找到随包附带的 gotocanvas-bridge sidecar 可执行文件".to_string())
 }
 
 fn spawn_sidecar(state: &BridgeState) -> Result<(), String> {
@@ -50,7 +50,7 @@ fn spawn_sidecar(state: &BridgeState) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
     }
-    let mut child = cmd.spawn().map_err(|e| format!("启动 yingce-bridge 核心失败: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("启动 gotocanvas-bridge 核心失败: {e}"))?;
     let stdout = child.stdout.take().ok_or("sidecar stdout unavailable")?;
     let hs_slot = state.handshake.clone();
     std::thread::spawn(move || {
@@ -132,7 +132,7 @@ fn current_handshake(state: &State<BridgeState>) -> Result<IpcHandshake, String>
         .lock()
         .map_err(|_| "lock poisoned".to_string())?
         .clone()
-        .ok_or_else(|| "yingce-bridge 核心仍在启动，请稍候".to_string())
+        .ok_or_else(|| "gotocanvas-bridge 核心仍在启动，请稍候".to_string())
 }
 
 #[tauri::command]
@@ -237,7 +237,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![])))
         .manage(state)
         .setup(|app| {
-            let show = MenuItem::with_id(app, "show", "打开影策 Bridge", true, None::<&str>)?;
+            let show = MenuItem::with_id(app, "show", "打开 GO TO CANVAS Bridge", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出后台服务", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
             let _tray = TrayIconBuilder::new()
@@ -282,7 +282,7 @@ pub fn run() {
             bridge_doctor,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Yingce Bridge desktop shell")
+        .expect("error while building GO TO CANVAS Bridge desktop shell")
         .run(move |_app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
                 if let Ok(mut guard) = sidecar_ref.lock() {

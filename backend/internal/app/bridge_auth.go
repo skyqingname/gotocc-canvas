@@ -602,7 +602,7 @@ func (s *Service) AuthenticateBridgeDevice(accessToken string) (*model.BridgeDev
 }
 
 func (s *Service) BridgeLatestRelease() BridgeReleaseManifest {
-	const bundledVersion = "2.0.0-alpha.1"
+	const bundledVersion = "2.0.0-alpha.2"
 	version := strings.TrimSpace(os.Getenv("CANVAS_BRIDGE_VERSION"))
 	if version == "" {
 		version = bundledVersion
@@ -631,8 +631,8 @@ func (s *Service) BridgeLatestRelease() BridgeReleaseManifest {
 				Arch:      "amd64",
 				Label:     "Windows 安装包 (64 位)",
 				Format:    "NSIS .exe",
-				Filename:  fmt.Sprintf("Yingce-Bridge_%s_x64-setup.exe", version),
-				URL:       fmt.Sprintf("%s/Yingce-Bridge_%s_x64-setup.exe", baseURL, version),
+				Filename:  fmt.Sprintf("GO-TO-CANVAS-Bridge_%s_x64-setup.exe", version),
+				URL:       fmt.Sprintf("%s/GO-TO-CANVAS-Bridge_%s_x64-setup.exe", baseURL, version),
 				SizeLabel: "约 18 MB",
 			},
 			{
@@ -640,8 +640,8 @@ func (s *Service) BridgeLatestRelease() BridgeReleaseManifest {
 				Arch:      "arm64",
 				Label:     "macOS Apple 芯片",
 				Format:    ".dmg",
-				Filename:  fmt.Sprintf("Yingce-Bridge_%s_aarch64.dmg", version),
-				URL:       fmt.Sprintf("%s/Yingce-Bridge_%s_aarch64.dmg", baseURL, version),
+				Filename:  fmt.Sprintf("GO-TO-CANVAS-Bridge_%s_aarch64.dmg", version),
+				URL:       fmt.Sprintf("%s/GO-TO-CANVAS-Bridge_%s_aarch64.dmg", baseURL, version),
 				SizeLabel: "约 16 MB",
 			},
 			{
@@ -649,8 +649,8 @@ func (s *Service) BridgeLatestRelease() BridgeReleaseManifest {
 				Arch:      "amd64",
 				Label:     "macOS Intel 芯片",
 				Format:    ".dmg",
-				Filename:  fmt.Sprintf("Yingce-Bridge_%s_x64.dmg", version),
-				URL:       fmt.Sprintf("%s/Yingce-Bridge_%s_x64.dmg", baseURL, version),
+				Filename:  fmt.Sprintf("GO-TO-CANVAS-Bridge_%s_x64.dmg", version),
+				URL:       fmt.Sprintf("%s/GO-TO-CANVAS-Bridge_%s_x64.dmg", baseURL, version),
 				SizeLabel: "约 17 MB",
 			},
 			{
@@ -658,8 +658,8 @@ func (s *Service) BridgeLatestRelease() BridgeReleaseManifest {
 				Arch:      "amd64",
 				Label:     "Linux 无头版 / GPU 算力机",
 				Format:    ".tar.gz",
-				Filename:  fmt.Sprintf("yingce-bridge_%s_linux_amd64.tar.gz", version),
-				URL:       fmt.Sprintf("%s/yingce-bridge_%s_linux_amd64.tar.gz", baseURL, version),
+				Filename:  fmt.Sprintf("gotocanvas-bridge_%s_linux_amd64.tar.gz", version),
+				URL:       fmt.Sprintf("%s/gotocanvas-bridge_%s_linux_amd64.tar.gz", baseURL, version),
 				SizeLabel: "约 12 MB",
 			},
 		},
