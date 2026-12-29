@@ -231,7 +231,7 @@ type ComposerProps = {
     composerFocusRef: RefObject<HTMLTextAreaElement | null>;
     onPromptFocus: () => void;
     placeholderOverride?: string;
-    onSubmit: () => void;
+    onSubmit: (modelCredits?: number | null) => void;
 };
 
 type CreationReferenceFilter = "all" | "image" | "video" | "audio" | "file";
@@ -518,7 +518,7 @@ export function CreationComposer(props: ComposerProps) {
                             sendOnEnter
                             onFocus={props.onPromptFocus}
                             onChange={props.setPrompt}
-                            onSubmit={props.onSubmit}
+                            onSubmit={() => props.onSubmit(modelCredits)}
                             onContentSizeChange={props.variant === "empty" ? handlePromptContentSizeChange : undefined}
                             containerClassName={`creation-chat-mention-container${props.variant === "empty" ? " h-full" : ""}`}
                             className="creation-chat-mention-editor creation-scrollbar"
@@ -656,7 +656,7 @@ export function CreationComposer(props: ComposerProps) {
                     {props.imageAssistant.problem ||
                         (props.imageAssistant.planning
                             ? "正在理解本次对话和参考图…"
-                            : `上下文约 ${contextFee?.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分/次，按用量结算${modelCredits != null ? ` · 生图约 ${modelCredits.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分` : " · 生图另计"}`)}
+                            : `上下文约 ${contextFee?.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分/次，未出图也按实际用量结算${modelCredits != null ? ` · 生图约 ${modelCredits.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分` : " · 生图另计"}`)}
                 </div>
             )}
             <footer className="creation-chat-dock">
@@ -712,7 +712,7 @@ export function CreationComposer(props: ComposerProps) {
                             color: "var(--user-ink)",
                         } as CSSProperties
                     }
-                    onClick={interactionBusy ? undefined : props.onSubmit}
+                    onClick={interactionBusy ? undefined : () => props.onSubmit(modelCredits)}
                     aria-label={actionLabel}
                     title={!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
                 >

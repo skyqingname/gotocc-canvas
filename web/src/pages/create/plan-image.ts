@@ -3,7 +3,7 @@ import { parseCreativeToolArguments } from "@/lib/creation/creative-agent-tools"
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { prepareBackendImageReference, runBackendToolGenerationTask } from "@/services/api/generation-task";
-import type { AiTextMessage, ResponseFunctionTool } from "@/services/api/image-contracts";
+import type { AiTextContentPart, AiTextMessage, ResponseFunctionTool } from "@/services/api/image-contracts";
 import { resourceIdFromStorageKey, resourceFileUrl, resourceStorageKey } from "@/services/api/resources";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { CreationMessage } from "./creation-types";
@@ -37,6 +37,12 @@ export async function planCreationImage(options: { assistant: ReturnType<typeof 
         signal.throwIfAborted();
     };
     check();
+    const continuing = !candidates.some((item) => item.current) && /^(?:请)?(?:继续(?:修改|生成|画|做|这张|上一张)?|再来一张|接着画|continue|one more)[。.!！\s]*$/i.test(prompt.trim());
+    if (continuing) {
+        const latest = history.findLast((item) => (item.role === "assistant" && item.mode === "image" && item.status !== "error" && item.status !== "cancelled") || item.attachments?.some((image) => image.type.startsWith("image/")));
+        if (latest?.role === "assistant" && latest.status !== "done") throw new Error("上一张图还在生成，请等它完成后再继续");
+        if (!latest || candidates[0]?.messageId !== latest.id) throw new Error("没有找到上一张图，请添加参考图后继续");
+    }
     const capability = modelCapabilityConfigFor(config, model).text;
     const system: AiTextMessage = {
         role: "system",
@@ -53,17 +59,17 @@ export async function planCreationImage(options: { assistant: ReturnType<typeof 
     const prepared = await Promise.all(visible.map(({ image }) => prepareBackendImageReference(image)));
     check();
     const inventory = candidates.map(({ label }, i) => `${i + 1}. ${label}${i < visible.length ? "（附图）" : "（仅位置）"}`).join("\n");
-    const current: AiTextMessage & { content: Exclude<AiTextMessage["content"], string> } = { role: "user", content: [{ type: "text", text: `候选图片\n${inventory || "无"}\n本次创作需求\n${prompt}` }] };
+    const content: AiTextContentPart[] = [{ type: "text", text: `候选图片\n${inventory || "无"}\n本次创作需求\n${prompt}` }];
     for (const [i, image] of prepared.entries()) {
         const id = resourceIdFromStorageKey(image.storageKey);
         if (!id) throw new Error("参考图缺少已保存的文件，请重新上传后继续");
-        current.content.push({ type: "text", text: `候选 ${i + 1}` }, { type: "image_url", image_url: { url: resourceStorageKey(id) } });
+        content.push({ type: "text", text: `候选 ${i + 1}` }, { type: "image_url", image_url: { url: resourceStorageKey(id) } });
     }
     // 复用小布的上下文预算、工具请求、媒体归属校验与计费。与图片任务使用独立的恢复标识。
     const result = await runBackendToolGenerationTask({
         prompt,
         config: { ...config, model, textModel: model, systemPrompt: "" },
-        messages: budgetAgentHistory(system, messages, current, capability),
+        messages: budgetAgentHistory(system, messages, { role: "user", content }, capability),
         tools: [planTool],
         toolChoice: "required",
         signal,
@@ -81,6 +87,7 @@ export async function planCreationImage(options: { assistant: ReturnType<typeof 
         if (!Number.isInteger(number) || number < 1 || number > candidates.length) throw new Error("小布选取的图片不存在，请重新指定参考图");
         if (args.action === "edit") selected.add(number - 1);
     }
+    if (continuing && !selected.size) selected.add(0);
     if (args.action === "edit" && !selected.size) throw new Error("未找到要修改的图片，请指定参考图后继续");
     if (selected.size > maxImages) throw new Error(`本次需要 ${selected.size} 张参考图，当前生图模型最多支持 ${maxImages} 张，请调整参考图或模型`);
     const images = [...selected].map((i) => {
