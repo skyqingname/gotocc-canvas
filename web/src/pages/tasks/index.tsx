@@ -14,7 +14,6 @@ import { currentLocale, translate } from "@/i18n";
 import { MediaPreview } from "@/components/media-preview";
 import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
-import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { formatTaskKind, operationOptions } from "@/lib/generation-task-display";
 import { buildVideoOperationPrompt } from "@/lib/prompts";
 import { backendProviderConfig, logicalModelIDForConfig } from "@/services/api/generation-task";
@@ -43,7 +42,7 @@ import { TaskGridCard } from "./task-grid-card";
 import { mergeTaskHistoryPage } from "./task-history";
 import { TaskGroupHeader, type TaskGroup } from "./task-group-header";
 import { TaskListRow } from "./task-list-row";
-import { formatModelName, getTaskCanvasContext, isTaskFailed, taskMediaKind } from "./task-shared";
+import { formatModelName, getTaskCanvasContext, isTaskFailed, isTaskRetryBlocked, taskMediaKind } from "./task-shared";
 import { TaskStatusFilterBar, type TaskStatusFilter } from "./task-status-filter";
 import { Select } from "@/components/ui/base/select";
 
@@ -190,7 +189,7 @@ function TaskHistory() {
     };
 
     const retryGroupTasks = async (key: string, items: GenerationTask[]) => {
-        const retryable = items.filter((task) => isTaskFailed(task) && task.errorCode !== CONTENT_MODERATION_ERROR_CODE && !isContentModerationError(task.error));
+        const retryable = items.filter((task) => isTaskFailed(task) && !isTaskRetryBlocked(task));
         if (!retryable.length) return;
         setRetryingGroup(key);
         try {
@@ -458,14 +457,16 @@ function TaskHistory() {
                     />
                     {/* 第一行：状态切换和视图；第二行：搜索与筛选。分两行排，窄屏不会把控件挤成一团。 */}
                     <div className="task-center-statusbar">
-                        <TaskStatusFilterBar
-                            stats={taskStats}
-                            value={statusFilter}
-                            onChange={(value) => {
-                                setStatusFilter(value);
-                                setPage(1);
-                            }}
-                        />
+                        <div className="task-center-status-track">
+                            <TaskStatusFilterBar
+                                stats={taskStats}
+                                value={statusFilter}
+                                onChange={(value) => {
+                                    setStatusFilter(value);
+                                    setPage(1);
+                                }}
+                            />
+                        </div>
                         <div className="task-center-view-controls">
                             {viewMode === "list" ? (
                                 <label className="task-center-group-toggle">
@@ -499,7 +500,8 @@ function TaskHistory() {
                             }}
                         />
                         <Select
-                            className="task-center-filter is-wide"
+                            className="task-center-filter"
+                            ariaLabel={t("library.tasks.detail.canvas")}
                             value={projectFilter}
                             onChange={(value) => {
                                 setProjectFilter(value);
@@ -509,6 +511,7 @@ function TaskHistory() {
                         />
                         <Select
                             className="task-center-filter"
+                            ariaLabel={t("library.tasks.detail.kind")}
                             value={kindFilter}
                             onChange={(value) => {
                                 setKindFilter(value as TaskKindFilter);
@@ -522,7 +525,8 @@ function TaskHistory() {
                             ]}
                         />
                         <Select
-                            className="task-center-filter is-wide"
+                            className="task-center-filter"
+                            ariaLabel={t("library.tasks.detail.model")}
                             value={modelFilter}
                             onChange={(value) => {
                                 setModelFilter(value);
@@ -556,6 +560,7 @@ function TaskHistory() {
                     ) : (
                         <WorkspaceState
                             compact
+                            icon="tasks"
                             title={taskEmptyState(statusFilter).title}
                             description={taskEmptyState(statusFilter).description}
                             action={

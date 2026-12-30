@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -65,6 +66,9 @@ type Manager struct {
 	runner     commandRunner
 	httpClient *http.Client
 	state      persistedState
+	// restartPending 表示已安排 Host Updater 自重启但进程仍在运行：此时新的操作会被
+	// systemd 的重启打断，必须按忙碌处理。
+	restartPending bool
 }
 
 func NewManager(config Config) (*Manager, error) {
@@ -142,6 +146,13 @@ func (m *Manager) Snapshot() Status {
 
 func (m *Manager) Check(ctx context.Context) (Status, error) {
 	m.mu.Lock()
+	// manual_intervention 是回滚失败或自更新失败留下的唯一提示，版本检查不能把它
+	// 覆盖成 checking/ready/no_update。
+	if m.state.Operation.Phase == PhaseManualIntervention {
+		status := m.snapshotLocked()
+		m.mu.Unlock()
+		return status, ErrManualIntervention
+	}
 	if m.busyLocked() {
 		status := m.snapshotLocked()
 		m.mu.Unlock()
@@ -231,11 +242,17 @@ func (m *Manager) StartUpdate(targetVersion string) (Status, error) {
 	return m.snapshotLocked(), nil
 }
 
-// The updater restores files and images only. The .004 migration raised
-// schema 121 to 130 and the preceding binaries refuse to open that database.
+// 回退只恢复配置和镜像。旧程序无法启动在已升级至 130 或 134 的数据库上。
 func incompatibleCanvasRollback(current, target string) bool {
-	const boundary = "v1.9.2-custom.004"
-	return target != "" && CompareVersions(current, boundary) >= 0 && CompareVersions(target, boundary) < 0
+	if target == "" {
+		return false
+	}
+	for _, boundary := range []string{"v1.9.2-custom.004", "v1.9.4"} {
+		if CompareVersions(current, boundary) >= 0 && CompareVersions(target, boundary) < 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) StartRollback(reason string) (Status, error) {
@@ -315,10 +332,10 @@ func (m *Manager) runUpdate(fromVersion, targetVersion string, sources Sources) 
 		m.failBeforeMigration(fmt.Errorf("保存旧部署环境：%w", err), fromVersion)
 		return
 	}
-	m.mu.Lock()
-	m.state.RollbackVersion = fromVersion
-	_ = m.saveStateLocked()
-	m.mu.Unlock()
+	if err := m.recordRollbackVersion(fromVersion); err != nil {
+		m.failBeforeMigration(fmt.Errorf("保存回退版本：%w", err), fromVersion)
+		return
+	}
 
 	m.setPhase(PhaseMigrating, "执行目标版本数据库迁移")
 	if err := m.composeWithImages(nextCompose, targetVersion, targetImages, m.config.StepTimeout, nil, "run", "--rm", "migrate"); err != nil {
@@ -347,17 +364,33 @@ func (m *Manager) runUpdate(fromVersion, targetVersion string, sources Sources) 
 		return
 	}
 	if updaterBinary != "" {
-		if err := replaceFile(updaterBinary, m.config.BinaryPath, 0o755); err != nil {
-			m.mu.Lock()
-			now := time.Now().UTC()
-			m.state.Operation.Phase = PhaseManualIntervention
-			m.state.Operation.FinishedAt = &now
-			m.state.Operation.Error = "应用已更新，但 Host Updater 自更新失败：" + safeOperationError(err)
-			m.appendLogLocked(PhaseManualIntervention, "应用版本已切换，更新器二进制需要人工更新")
-			_ = m.saveStateLocked()
-			m.mu.Unlock()
+		previousBinary, snapshotErr := m.snapshotUpdaterBinary()
+		if snapshotErr != nil {
+			// 没有旧二进制副本就无法在新版本启动失败时回退更新器，宁可不替换。
+			m.enterManualIntervention("应用已更新，但未能保留旧 Host Updater 副本，已跳过更新器自更新：" + safeOperationError(snapshotErr))
 			return
 		}
+		if err := replaceFile(updaterBinary, m.config.BinaryPath, 0o755); err != nil {
+			m.enterManualIntervention("应用已更新，但 Host Updater 自更新失败：" + safeOperationError(err))
+			return
+		}
+		m.mu.Lock()
+		now := time.Now().UTC()
+		m.state.Operation.Phase = PhaseSucceeded
+		m.state.Operation.FinishedAt = &now
+		m.state.Operation.Error = ""
+		m.appendLogLocked(PhaseSucceeded, fmt.Sprintf("已成功更新到 %s", targetVersion))
+		m.appendLogLocked(PhaseSucceeded, "Host Updater 二进制已同步到目标 Release")
+		m.restartPending = m.config.ServiceName != ""
+		saveErr := m.saveStateLocked()
+		m.mu.Unlock()
+		if saveErr != nil {
+			slog.Error("保存更新成功状态失败", "phase", PhaseSucceeded, "error", saveErr)
+		}
+		if m.config.ServiceName != "" {
+			go m.restartUpdaterAfterSelfUpdate(previousBinary)
+		}
+		return
 	}
 	m.mu.Lock()
 	now := time.Now().UTC()
@@ -365,14 +398,40 @@ func (m *Manager) runUpdate(fromVersion, targetVersion string, sources Sources) 
 	m.state.Operation.FinishedAt = &now
 	m.state.Operation.Error = ""
 	m.appendLogLocked(PhaseSucceeded, fmt.Sprintf("已成功更新到 %s", targetVersion))
-	if updaterBinary != "" {
-		m.appendLogLocked(PhaseSucceeded, "Host Updater 二进制已同步到目标 Release")
-	}
-	_ = m.saveStateLocked()
+	m.saveStateLockedOrLog("update_succeeded")
 	m.mu.Unlock()
-	if updaterBinary != "" && m.config.ServiceName != "" {
-		go m.restartSelf()
+}
+
+// enterManualIntervention 把已替换应用的更新器问题落成人工介入状态，保留既有错误信息。
+func (m *Manager) enterManualIntervention(message string) {
+	m.mu.Lock()
+	now := time.Now().UTC()
+	m.state.Operation.Phase = PhaseManualIntervention
+	m.state.Operation.FinishedAt = &now
+	m.state.Operation.Error = message
+	m.appendLogLocked(PhaseManualIntervention, "应用版本已切换，更新器二进制需要人工处理")
+	m.saveStateLockedOrLog("manual_intervention")
+	m.mu.Unlock()
+}
+
+// saveStateLockedOrLog 在关键阶段持久化状态并暴露写入失败；静默丢弃会让磁盘或权限
+// 问题伪装成正常进度，重启后运维看不到真实阶段。
+func (m *Manager) saveStateLockedOrLog(context string) {
+	if err := m.saveStateLocked(); err != nil {
+		slog.Error("保存更新器状态失败", "context", context, "error", err)
 	}
+}
+
+func (m *Manager) recordRollbackVersion(fromVersion string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	previousRollbackVersion := m.state.RollbackVersion
+	m.state.RollbackVersion = fromVersion
+	if err := m.saveStateLocked(); err != nil {
+		m.state.RollbackVersion = previousRollbackVersion
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) failWithoutRollback(phase Phase, err error) {
@@ -383,7 +442,7 @@ func (m *Manager) failWithoutRollback(phase Phase, err error) {
 	m.state.Operation.Error = safeOperationError(err)
 	m.state.Operation.FinishedAt = &now
 	m.appendLogLocked(phase, "更新已中止，尚未修改运行版本")
-	_ = m.saveStateLocked()
+	m.saveStateLockedOrLog(string(phase))
 }
 
 // 迁移前只有容器被停止，恢复旧容器即可，不能恢复更早的数据库快照。
@@ -410,7 +469,7 @@ func (m *Manager) failWithRollback(cause error, targetVersion string) {
 	m.state.Operation.AutomaticRollback = true
 	m.state.Operation.Phase = PhaseRollingBack
 	m.appendLogLocked(PhaseRollingBack, "更新失败，正在自动恢复旧版本")
-	_ = m.saveStateLocked()
+	m.saveStateLockedOrLog("fail_with_rollback")
 	m.mu.Unlock()
 	m.runRollback(targetVersion, true)
 }
@@ -431,7 +490,7 @@ func (m *Manager) runRollback(targetVersion string, automatic bool) {
 		m.state.Operation.RollbackError = ""
 		m.appendLogLocked(PhaseRolledBack, fmt.Sprintf("已恢复到 %s", targetVersion))
 	}
-	_ = m.saveStateLocked()
+	m.saveStateLockedOrLog("rollback")
 }
 
 // 更新不留数据库备份，回退只恢复旧 Compose、旧部署环境和旧镜像。
@@ -502,7 +561,7 @@ func (m *Manager) setPhase(phase Phase, message string) {
 	defer m.mu.Unlock()
 	m.state.Operation.Phase = phase
 	m.appendLogLocked(phase, message)
-	_ = m.saveStateLocked()
+	m.saveStateLockedOrLog(string(phase))
 }
 
 func (m *Manager) appendLogLocked(phase Phase, message string) {

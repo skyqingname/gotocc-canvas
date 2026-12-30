@@ -7,6 +7,8 @@ RUN apk add --no-cache ca-certificates wget \
     && adduser -S app -G app
 
 WORKDIR /app
+COPY LICENSE NOTICE /usr/share/doc/gotocc-canvas/
+COPY LICENSES/ /usr/share/doc/gotocc-canvas/LICENSES/
 COPY backend/agent-runtime/pi/package.json backend/agent-runtime/pi/package-lock.json /app/agent-runtime/
 RUN npm ci --omit=dev --ignore-scripts --prefix /app/agent-runtime
 COPY backend/agent-runtime/pi/agent-runtime.mjs /app/agent-runtime/agent-runtime.mjs

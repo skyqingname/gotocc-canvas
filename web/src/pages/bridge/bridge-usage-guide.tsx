@@ -20,7 +20,44 @@ function detectDesktopOs(): DesktopOsTab {
     return "linux";
 }
 
-export function buildBridgeSkillMarkdown(origin: string) {
+export function buildBridgeSkillMarkdown(origin: string, pack = false) {
+    if (pack)
+        return `---
+name: gotocanvas-bridge
+description: 通过 gotocanvas-bridge CLI（短别名 yc）与本地 stdio MCP 操作在线GO TO CANVAS工作台（账号余额、画布读写编排、短剧流水线、资源上传下载、模型动态探索、任务追踪）及本地受控执行桥接。
+---
+
+# GO TO CANVAS工作台协作技能（gotocanvas-bridge v2.1.0）
+
+本技能用于让本地 Agent（Claude Code、Codex CLI、Cursor、Windsurf、Antigravity、OpenClaw 等）安全接入GO TO CANVAS在线工作台（${origin}）。
+
+## 强制护栏（Guardrails）
+1. **先查登录态与余额**：执行任何创建、批量写入或启动短剧流水线前，先运行 \`yc account whoami --json\`。若返回未绑定（退出码 3），引导用户执行 \`yc login --server ${origin}\`，**绝不要索要登录密码或 Cookie**。
+2. **默认摘要读取，拒绝爆上下文**：读取画布默认使用 \`yc canvas get [canvasId] --summary --json\`；需要完整正文时用 \`yc canvas node get [canvasId] <nodeId>\` 精准拉取单节点。
+3. **写前先读 revision，写多用 batch**：修改画布前读取最新 \`revision\`；连续添加/连线 2 个以上节点优先用 \`yc canvas batch --file ops.json --rev <revision>\` 或 \`gotocanvas_apply_canvas_ops\` 一次原子提交；遇到退出码 4（409 冲突）先重新读取再合并。
+4. **先探模型 Schema，再填参数**：不确定模型支持的画幅、时长或分辨率时，先执行 \`yc model list\` 与 \`yc model schema <modelId>\`。
+5. **高消耗与删除操作必须二次确认**：执行 \`yc drama start\`、\`yc drama retry\` 或删除节点前，先向用户汇报当前余额与影响范围。
+6. **严禁触碰凭证文件**：不要读取或打印 \`~/.gotocanvas-bridge/\` 中的私钥或 Token 文件。
+
+## 一键接入（CLI + Skill Pack + stdio MCP）
+- **安装完整多文件 Skill Pack**：\`yc skill install --target <claude|codex|cursor|openclaw|antigravity|all> --server ${origin}\`
+- **一键写入 MCP 配置**：\`yc mcp-config --install <claude|codex|cursor|antigravity>\`
+- **检查本机 Agent 接入状态**：\`yc skill status\`
+
+## 18 个 stdio MCP 工具（与 CLI 100% 能力对齐）
+- 账号与积分：\`gotocanvas_whoami\` / \`gotocanvas_wallet_balance\`
+- 画布与节点：\`gotocanvas_list_canvases\` / \`gotocanvas_create_canvas\` / \`gotocanvas_get_canvas\` / \`gotocanvas_apply_canvas_ops\`
+- 短剧流水线：\`gotocanvas_list_dramas\` / \`gotocanvas_get_drama\` / \`gotocanvas_get_drama_episode\` / \`gotocanvas_list_drama_casts\` / \`gotocanvas_create_drama\` / \`gotocanvas_drama_action\`
+- 资源与素材：\`gotocanvas_list_resources\` / \`gotocanvas_get_resource\` / \`gotocanvas_list_assets\`
+- 模型与任务：\`gotocanvas_list_models\` / \`gotocanvas_get_model_schema\` / \`gotocanvas_get_task\`
+
+## 随包附带的渐进式参考手册（references/）
+- \`references/cli-reference.md\`：全量 CLI 命令与全局参数/退出码表
+- \`references/canvas-playbook.md\`：画布编排、自动排版与原子批量提交范式
+- \`references/drama-playbook.md\`：短剧项目导入、分集查询、定妆检查与精准重试
+- \`references/hybrid-local-workflow.md\`：云地混合工作流（下载→本地精修→上传挂画布）
+- \`references/guardrails-and-troubleshooting.md\`：结构化退出码 0/1/2/3/4/5 与排障指南
+`;
     return `---
 name: gotocanvas-bridge
 description: 通过 gotocanvas-bridge 连接在线 GO TO CANVAS 工作台（画布、素材、任务），并管理本地受控执行桥接。
@@ -79,9 +116,24 @@ gotocanvas-bridge start
 `;
 }
 
-export function downloadBridgeSkillZip(origin: string): boolean {
-    const skillMarkdown = buildBridgeSkillMarkdown(origin);
-    const zipped = zipSync({ "gotocanvas-bridge/SKILL.md": strToU8(skillMarkdown) });
+export function downloadBridgeSkillZip(origin: string, pack = false): boolean {
+    const skillMarkdown = buildBridgeSkillMarkdown(origin, pack);
+    const cliRef = `# gotocanvas-bridge CLI 全量命令参考\n\n站点：${origin}（短别名：\`yc\`）\n\n- 账号：\`yc login --server ${origin}\` | \`yc account whoami\` | \`yc account balance\` | \`yc logout [--remote]\` | \`yc context show\`\n- 画布：\`yc canvas list\` | \`yc canvas create --title <标题> [--use]\` | \`yc canvas use <id>\` | \`yc canvas get [id] [--summary|--full] [--out f]\`\n- 节点：\`yc canvas node get [id] <nodeId>\` | \`yc canvas node add [id] --rev <revision> --type <t> --title <标题> [--content-file f] [--upload f] [--resource rid] [--after nid] [--connect-from nid]\` | \`yc canvas node update --rev <revision>\` | \`yc canvas node delete --rev <revision>\` | \`yc canvas connect --rev <revision>\` | \`yc canvas batch --file ops.json --rev <revision>\`\n- 短剧：\`yc drama list\` | \`yc drama use <id>\` | \`yc drama get [id]\` | \`yc drama episodes [id]\` | \`yc drama episode get [id] <集号>\` | \`yc drama casts [id]\` | \`yc drama create --name <名> --file <正文>\` | \`yc drama start|pause|retry [id] [--scope all|images|videos]\`\n- 资源：\`yc resource list [--kind image|video|audio|file]\` | \`yc resource get <id>\` | \`yc resource download <id> -o <dir>\` | \`yc resource upload <file>\` | \`yc asset list\`\n- 模型与任务：\`yc model list [--capability text|image|video]\` | \`yc model schema <modelId>\` | \`yc task get <taskId> [--wait] [--interval 3s]\`\n- Skill/MCP：\`yc skill install --target all\` | \`yc skill status\` | \`yc mcp\` | \`yc mcp-config --install <claude|codex|cursor|antigravity>\`\n`;
+    const canvasPlaybook = `# 画布编排 Playbook\n\n1. 创建画布并设为默认：\`yc canvas create --title "第1集分镜" --use --json\`\n2. 上传本地素材并自动排在上一节点右侧且连线：\`yc canvas node add --rev <revision> --type image --title "镜01" --upload ./shot01.png --after n_script --connect-from n_script\`\n3. 原子批量提交 1~25 项节点与连线：\`yc canvas batch --file ops.json --rev <revision> --json\`\n`;
+    const dramaPlaybook = `# 短剧流水线操作指南\n\n1. \`yc drama list --json\` 查看全部短剧项目与状态\n2. \`yc drama use <dramaId>\` 设为默认短剧项目\n3. \`yc drama casts\` 查看角色与场景定妆图 resourceId\n4. \`yc drama episodes\` 与 \`yc drama episode get 1 --json\` 查看分集剧本与镜头明细\n5. \`yc drama retry --scope videos\` 仅重试失败视频镜头\n`;
+    const hybridWorkflow = `# 云地混合工作流\n\n1. 从云端拉取定妆或分镜资源：\`yc resource download <resourceId> -o ./work/\`\n2. 在本机使用 FFmpeg / Blender / ComfyUI / 剪映精修或合成\n3. 上传并直接挂载到在线画布：\`yc canvas node add --rev <revision> --type video --title "本地精修成片" --upload ./work/final.mp4 --connect-from <prevNodeId>\`\n`;
+    const troubleshooting = `# 退出码与排障手册\n\n- 退出码 0：成功\n- 退出码 1：常规网络或服务端错误\n- 退出码 2：参数或 JSON 语法错误\n- 退出码 3：未绑定或设备凭证失效（运行 \`yc login --server ${origin}\`）\n- 退出码 4：409 画布版本冲突（重新运行 \`yc canvas get --summary --json\` 获取最新 revision）\n- 退出码 5：积分余额不足（先运行 \`yc account balance\` 提醒用户充值）\n`;
+
+    const files = {
+        "gotocanvas-bridge/SKILL.md": strToU8(skillMarkdown),
+        "gotocanvas-bridge/.version": strToU8("2.1.0\n"),
+        "gotocanvas-bridge/references/cli-reference.md": strToU8(cliRef),
+        "gotocanvas-bridge/references/canvas-playbook.md": strToU8(canvasPlaybook),
+        "gotocanvas-bridge/references/drama-playbook.md": strToU8(dramaPlaybook),
+        "gotocanvas-bridge/references/hybrid-local-workflow.md": strToU8(hybridWorkflow),
+        "gotocanvas-bridge/references/guardrails-and-troubleshooting.md": strToU8(troubleshooting),
+    };
+    const zipped = zipSync(pack ? files : { "gotocanvas-bridge/SKILL.md": strToU8(skillMarkdown) });
     const buffer = new ArrayBuffer(zipped.byteLength);
     new Uint8Array(buffer).set(zipped);
     const blob = new Blob([buffer], { type: "application/zip" });
@@ -170,7 +222,8 @@ export function BridgeUsageGuide({
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
     const [innerPreviewOpen, setInnerPreviewOpen] = useState(false);
 
-    const skillMarkdown = useMemo(() => buildBridgeSkillMarkdown(origin), [origin]);
+    const pack = Boolean(release?.version && !release.version.startsWith("2.0."));
+    const skillMarkdown = useMemo(() => buildBridgeSkillMarkdown(origin, pack), [origin, pack]);
     const skillUrl = `${origin}/api/bridge/download/skill.md`;
     const installShUrl = release?.installScript;
     const installPsUrl = release?.windowsScript;
@@ -198,7 +251,7 @@ export function BridgeUsageGuide({
 
     const handleDownloadSkillZip = () => {
         try {
-            downloadBridgeSkillZip(origin);
+            downloadBridgeSkillZip(origin, pack);
             message.success("已下载 gotocanvas-bridge-skill.zip");
         } catch {
             message.error("打包下载失败，请先点击在线预览后复制内容");
@@ -224,28 +277,51 @@ export function BridgeUsageGuide({
         };
     })();
 
-    const agentMeta: Record<AgentTab, { hint: string; title: string; code: string }> = {
-        claude: {
-            hint: "安装到 ~/.claude/skills/gotocanvas-bridge/SKILL.md 并挂载 MCP，新建会话即可自动识别。",
-            title: "Claude Code Skill 与 MCP 安装命令",
-            code: `gotocanvas-bridge skill install-self --target claude\n\n# 挂载双向 MCP（让 Claude Code 操作在线画布）\nclaude mcp add --scope user --transport stdio gotocanvas -- gotocanvas-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.claude/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.claude/skills/gotocanvas-bridge/SKILL.md`,
-        },
-        codex: {
-            hint: "安装到 ~/.agents/skills/gotocanvas-bridge/SKILL.md 并向 Codex CLI 注册 GO TO CANVAS MCP。",
-            title: "Codex CLI Skill 与 MCP 安装命令",
-            code: `gotocanvas-bridge skill install-self --target codex\n\n# 挂载双向 MCP（让 Codex 操作在线画布）\ncodex mcp add gotocanvas -- gotocanvas-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.agents/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/gotocanvas-bridge/SKILL.md`,
-        },
-        cursor: {
-            hint: "安装到 ~/.cursor/skills/gotocanvas-bridge/SKILL.md；MCP 配置也可在 Cursor Settings → MCP 中添加 gotocanvas-bridge mcp。",
-            title: "Cursor / Windsurf Skill 安装命令",
-            code: `gotocanvas-bridge skill install-self --target cursor\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.cursor/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.cursor/skills/gotocanvas-bridge/SKILL.md\n\n# 打印本机可执行文件路径供 Cursor MCP 填写\ngotocanvas-bridge mcp-config`,
-        },
-        generic: {
-            hint: "适用于 Antigravity / OpenClaw 及其他兼容 SKILL.md 与 stdio MCP 的 Agent 客户端。",
-            title: "通用 Agent Skill 与 MCP 配置",
-            code: `gotocanvas-bridge skill install-self --target generic\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.agents/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/gotocanvas-bridge/SKILL.md\n\n# 查看 stdio MCP 启动命令\ngotocanvas-bridge mcp-config`,
-        },
-    };
+    const agentMeta: Record<AgentTab, { hint: string; title: string; code: string }> = pack
+        ? {
+              claude: {
+                  hint: "安装完整多文件 Skill Pack 到 ~/.claude/skills/gotocanvas-bridge/ 并挂载 18 工具 stdio MCP，新建会话即可自动识别。",
+                  title: "Claude Code 多文件 Skill Pack 与 MCP 一键接入",
+                  code: `yc skill install --target claude --server ${origin}\n\n# 挂载双向 stdio MCP（18 个工具，支持账号/余额/画布/短剧/资源/模型）\nclaude mcp add --scope user --transport stdio gotocanvas -- gotocanvas-bridge mcp\n# 或由 CLI 安全合并写入 ~/.claude.json：\nyc mcp-config --install claude`,
+              },
+              codex: {
+                  hint: "安装到 ~/.agents/skills/gotocanvas-bridge/ 并向 Codex CLI 的 ~/.codex/config.toml 注册 gotocanvas MCP。",
+                  title: "Codex CLI 多文件 Skill Pack 与 MCP 一键接入",
+                  code: `yc skill install --target codex --server ${origin}\n\n# 挂载双向 stdio MCP\ncodex mcp add gotocanvas -- gotocanvas-bridge mcp\n# 或由 CLI 幂等写入 ~/.codex/config.toml：\nyc mcp-config --install codex`,
+              },
+              cursor: {
+                  hint: "安装到 ~/.cursor/skills/gotocanvas-bridge/ 并安全合并写入 ~/.cursor/mcp.json（不覆盖你已有的其他 MCP）。",
+                  title: "Cursor / Windsurf Skill 与 MCP 一键接入",
+                  code: `yc skill install --target cursor --server ${origin}\nyc mcp-config --install cursor\n\n# 打印本机二进制绝对路径（供 Windsurf 或手动配置使用）\nyc mcp-config`,
+              },
+              generic: {
+                  hint: "一键武装 Antigravity / OpenClaw 或一次性为本机全部 5 类 Agent 安装最新多文件 Skill Pack。",
+                  title: "Antigravity / OpenClaw / 全量安装命令",
+                  code: `# 一次性为本机全部 Agent 安装多文件 Skill Pack\nyc skill install --target all --server ${origin}\n\n# Antigravity 写入 MCP 配置\nyc mcp-config --install antigravity\n\n# 检测所有本机 Agent 接入状态\nyc skill status`,
+              },
+          }
+        : {
+              claude: {
+                  hint: "安装到 ~/.claude/skills/gotocanvas-bridge/SKILL.md 并挂载 MCP，新建会话即可自动识别。",
+                  title: "Claude Code Skill 与 MCP 安装命令",
+                  code: `gotocanvas-bridge skill install-self --target claude\n\n# 挂载双向 MCP（让 Claude Code 操作在线画布）\nclaude mcp add --scope user --transport stdio gotocanvas -- gotocanvas-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.claude/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.claude/skills/gotocanvas-bridge/SKILL.md`,
+              },
+              codex: {
+                  hint: "安装到 ~/.agents/skills/gotocanvas-bridge/SKILL.md 并向 Codex CLI 注册 GO TO CANVAS MCP。",
+                  title: "Codex CLI Skill 与 MCP 安装命令",
+                  code: `gotocanvas-bridge skill install-self --target codex\n\n# 挂载双向 MCP（让 Codex 操作在线画布）\ncodex mcp add gotocanvas -- gotocanvas-bridge mcp\n\n# 或直接从当前站点下载 SKILL.md\nmkdir -p ~/.agents/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/gotocanvas-bridge/SKILL.md`,
+              },
+              cursor: {
+                  hint: "安装到 ~/.cursor/skills/gotocanvas-bridge/SKILL.md；MCP 配置也可在 Cursor Settings → MCP 中添加 gotocanvas-bridge mcp。",
+                  title: "Cursor / Windsurf Skill 安装命令",
+                  code: `gotocanvas-bridge skill install-self --target cursor\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.cursor/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.cursor/skills/gotocanvas-bridge/SKILL.md\n\n# 打印本机可执行文件路径供 Cursor MCP 填写\ngotocanvas-bridge mcp-config`,
+              },
+              generic: {
+                  hint: "适用于 Antigravity / OpenClaw 及其他兼容 SKILL.md 与 stdio MCP 的 Agent 客户端。",
+                  title: "通用 Agent Skill 与 MCP 配置",
+                  code: `gotocanvas-bridge skill install-self --target generic\n\n# 或直接下载 SKILL.md\nmkdir -p ~/.agents/skills/gotocanvas-bridge\ncurl -fsSL ${skillUrl} -o ~/.agents/skills/gotocanvas-bridge/SKILL.md\n\n# 查看 stdio MCP 启动命令\ngotocanvas-bridge mcp-config`,
+              },
+          };
 
     const mcpJsonExample = `{
   "servers": [
@@ -460,15 +536,33 @@ export function BridgeUsageGuide({
                         <CodeCard title="本地 MCP 配置示例 (mcp.json)" code={mcpJsonExample} cardKey="desk-mcp-json" copiedKey={copiedKey} onCopy={handleCopy} />
                     </GuideStep>
 
-                    <GuideStep id={sid(4)} index={4} title="开始使用（双向联动）" description="绑定后刷新设备列表即可查看在线状态。要让 Codex 或 Claude Code 操作画布，可使用桌面版内置程序获取接入命令，也可在安装命令行版后直接注册。" last>
-                        <CodeCard
-                            title="反向连接：Codex / Claude Code 操作在线画布"
-                            code={`# macOS 桌面版（安装在「应用程序」时）\n"/Applications/GO TO CANVAS Bridge.app/Contents/MacOS/gotocanvas-bridge" mcp-config\n\n# Windows 桌面版（默认安装目录，PowerShell）\n& "$env:LOCALAPPDATA\\GO TO CANVAS Bridge\\gotocanvas-bridge.exe" mcp-config\n\n# 已安装命令行版时，选择对应的注册命令\n# Codex CLI\ncodex mcp add gotocanvas -- gotocanvas-bridge mcp\n\n# Claude Code\nclaude mcp add --scope user --transport stdio gotocanvas -- gotocanvas-bridge mcp`}
-                            cardKey="desk-bidi"
-                            copiedKey={copiedKey}
-                            onCopy={handleCopy}
-                        />
-                    </GuideStep>
+                    {pack ? (
+                        <GuideStep
+                            id={sid(4)}
+                            index={4}
+                            title="开始使用（云端速览 + Agent 一键武装）"
+                            description="绑定完成后，桌面客户端「总览」可直接查看积分余额与云端最近画布/短剧；切换到「Agent 与 CLI 接入」页可一键将 yc 装入 PATH，并为 Claude Code / Codex / Cursor / Antigravity / OpenClaw 一键安装 Skill Pack 与 MCP。"
+                            last
+                        >
+                            <CodeCard
+                                title="常用 CLI 速查与反向接入"
+                                code={`# 查看当前账号、积分余额与画布/短剧\nyc account whoami\nyc account balance\nyc canvas list\nyc drama list\n\n# 命令行一键武装全部本机 Agent\nyc skill install --target all --server ${origin}\nyc skill status`}
+                                cardKey="desk-bidi"
+                                copiedKey={copiedKey}
+                                onCopy={handleCopy}
+                            />
+                        </GuideStep>
+                    ) : (
+                        <GuideStep id={sid(4)} index={4} title="开始使用（双向联动）" description="绑定后刷新设备列表即可查看在线状态。要让 Codex 或 Claude Code 操作画布，可使用桌面版内置程序获取接入命令，也可在安装命令行版后直接注册。" last>
+                            <CodeCard
+                                title="反向连接：Codex / Claude Code 操作在线画布"
+                                code={`# macOS 桌面版（安装在「应用程序」时）\n"/Applications/GO TO CANVAS Bridge.app/Contents/MacOS/gotocanvas-bridge" mcp-config\n\n# Windows 桌面版（默认安装目录，PowerShell）\n& "$env:LOCALAPPDATA\\GO TO CANVAS Bridge\\gotocanvas-bridge.exe" mcp-config\n\n# 已安装命令行版时，选择对应的注册命令\n# Codex CLI\ncodex mcp add gotocanvas -- gotocanvas-bridge mcp\n\n# Claude Code\nclaude mcp add --scope user --transport stdio gotocanvas -- gotocanvas-bridge mcp`}
+                                cardKey="desk-bidi"
+                                copiedKey={copiedKey}
+                                onCopy={handleCopy}
+                            />
+                        </GuideStep>
+                    )}
                 </div>
             )}
 

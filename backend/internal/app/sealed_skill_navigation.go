@@ -171,7 +171,7 @@ func (n *sealedNavigation) menu() string {
 // 内部阅读复用同一渠道和插件，但不继承主请求的计费订单、幂等键、流式回调或媒体正文。
 func sealedNavigationContext(ctx context.Context) context.Context {
 	meta, _ := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
-	meta.BillingOrderID, meta.BillingMode, meta.ProviderRequestID = "", "", ""
+	meta.BillingOrderID, meta.ProviderRequestID = "", ""
 	meta.Billing = nil
 	meta.RequestKind = sealedNavigationKind
 	ctx = context.WithValue(ctx, providerAnalyticsKey{}, meta)

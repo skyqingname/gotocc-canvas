@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference = "Stop"
 
-$Version = if ($env:GOTOCANVAS_BRIDGE_VERSION) { $env:GOTOCANVAS_BRIDGE_VERSION } elseif ($env:YINGCE_BRIDGE_VERSION) { $env:YINGCE_BRIDGE_VERSION } else { "2.0.0-alpha.2" }
+$Version = if ($env:GOTOCANVAS_BRIDGE_VERSION) { $env:GOTOCANVAS_BRIDGE_VERSION } elseif ($env:YINGCE_BRIDGE_VERSION) { $env:YINGCE_BRIDGE_VERSION } else { "2.1.0" }
 $BaseUrl = if ($env:GOTOCANVAS_BRIDGE_BASE_URL) { $env:GOTOCANVAS_BRIDGE_BASE_URL.TrimEnd("/") } elseif ($env:YINGCE_BRIDGE_BASE_URL) { $env:YINGCE_BRIDGE_BASE_URL.TrimEnd("/") } else { "https://github.com/skyqingname/gotocc-canvas/releases/download/bridge-v$Version" }
 $InstallDir = if ($env:GOTOCANVAS_BRIDGE_INSTALL_DIR) { $env:GOTOCANVAS_BRIDGE_INSTALL_DIR } elseif ($env:YINGCE_BRIDGE_INSTALL_DIR) { $env:YINGCE_BRIDGE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "GoToCanvasBridge\bin" }
 
@@ -24,6 +24,8 @@ try {
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $Target = Join-Path $InstallDir "gotocanvas-bridge.exe"
     Move-Item -Force -Path $BinPath -Destination $Target
+    $ShimPath = Join-Path $InstallDir "yc.cmd"
+    Set-Content -Path $ShimPath -Value "@echo off`r`n`"$Target`" %*`r`n" -Encoding Ascii
     if (($env:Path -split ';') -notcontains $InstallDir) { $env:Path = "$InstallDir;$env:Path" }
     Write-Host "安装完成: $Target"
     Write-Host "下一步: & `"$Target`" login --server https://huabu.gotocc.xyz"

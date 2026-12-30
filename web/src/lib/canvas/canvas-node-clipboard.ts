@@ -5,10 +5,8 @@ export const CANVAS_NODES_CLIPBOARD_PREFIX = "open-ai-canvas-nodes:";
 export const CANVAS_NODES_JSON_CLIPBOARD_PREFIX = "open-ai-canvas-nodes-json:";
 export const CANVAS_NODES_CLIPBOARD_CUSTOM_TYPE = "web application/x-open-ai-canvas-nodes";
 
-import { DEFAULT_BRAND_NAME } from "@/lib/site-brand";
-
 export function canvasNodesClipboardPlainText(brandName: string) {
-    return `当前复制的内容只能在${brandName.trim() || DEFAULT_BRAND_NAME}画布中识别`;
+    return `当前内容只能在${brandName.trim() || "影策"}画布中粘贴，如需复制图片，请使用右键菜单中“复制为图片”`;
 }
 
 export function canvasNodesClipboardMarker(count: number, now = Date.now()) {
@@ -33,5 +31,10 @@ export function extractCanvasNodesMarker(values: { custom?: string | null; html?
 /** 纯文本是否为节点复制的提示句或旧标记（画布粘贴时不要当普通文本建节点）。 */
 export function isCanvasNodesClipboardPlainText(value: string) {
     const trimmed = value.trim();
-    return trimmed.startsWith(CANVAS_NODES_CLIPBOARD_PREFIX) || trimmed.startsWith(CANVAS_NODES_JSON_CLIPBOARD_PREFIX) || /^当前复制的内容只能在.+画布中识别$/.test(trimmed);
+    return (
+        trimmed.startsWith(CANVAS_NODES_CLIPBOARD_PREFIX) ||
+        trimmed.startsWith(CANVAS_NODES_JSON_CLIPBOARD_PREFIX) ||
+        /^当前复制的内容只能在.+画布中识别$/.test(trimmed) ||
+        /^当前内容只能在.+画布中粘贴，如需复制图片，请使用右键菜单中“复制为图片”$/.test(trimmed)
+    );
 }

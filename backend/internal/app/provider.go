@@ -12,33 +12,34 @@ import (
 	"time"
 
 	"yingce/backend/internal/antigravity"
-	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
 )
 
 type canvasGenerationInput struct {
-	Mode            string                 `json:"mode"`
-	Prompt          string                 `json:"prompt"`
-	Config          providerConfig         `json:"config"`
-	Layering        *canvasImageLayering   `json:"layering,omitempty"`
-	ReferenceImages []providerMedia        `json:"referenceImages"`
-	ReferenceVideos []providerMedia        `json:"referenceVideos"`
-	ReferenceAudios []providerMedia        `json:"referenceAudios"`
-	TextHistory     []providerTextMessage  `json:"textHistory"`
-	Mask            *providerMedia         `json:"mask"`
-	Metadata        map[string]interface{} `json:"metadata"`
-	AgentRequests   *agentToolRequests     `json:"agentRequests"`
-	TextOptions     canvasTextOptions      `json:"textOptions"`
+	Mode             string                 `json:"mode"`
+	Prompt           string                 `json:"prompt"`
+	Config           providerConfig         `json:"config"`
+	Layering         *canvasImageLayering   `json:"layering,omitempty"`
+	ReferenceImages  []providerMedia        `json:"referenceImages"`
+	ReferenceVideos  []providerMedia        `json:"referenceVideos"`
+	ReferenceAudios  []providerMedia        `json:"referenceAudios"`
+	TextHistory      []providerTextMessage  `json:"textHistory"`
+	Mask             *providerMedia         `json:"mask"`
+	Metadata         map[string]interface{} `json:"metadata"`
+	AgentRequests    *agentToolRequests     `json:"agentRequests"`
+	TextOptions      canvasTextOptions      `json:"textOptions"`
+	ImageCapability  *ImageCapabilityConfig `json:"-"`
+	StreamText       bool                   `json:"-"` // 分镜请求使用上游 SSE 保活；最终结构仍在流结束后统一校验。
+	MaxOutputTokens  int                    `json:"-"`
+	OnTextDelta      func(string)           `json:"-"`
+	OnReasoningDelta func(string)           `json:"-"`
+	VideoCapability  *VideoCapabilityConfig `json:"-"`
+	settings         canvasGenerationSettings
+	settingsReady    bool
 	// SealedSkillID / SealedSkillVersionID 是下单时固化的封装技能；正文由 worker 在服务器上读取注入，不进任务输入。
-	SealedSkillID        string                 `json:"sealedSkillId"`
-	SealedSkillVersionID string                 `json:"sealedSkillVersionId"`
-	ImageCapability      *ImageCapabilityConfig `json:"-"`
-	StreamText           bool                   `json:"-"` // 分镜请求使用上游 SSE 保活；最终结构仍在流结束后统一校验。
-	MaxOutputTokens      int                    `json:"-"`
-	OnTextDelta          func(string)           `json:"-"`
-	OnReasoningDelta     func(string)           `json:"-"`
-	VideoCapability      *VideoCapabilityConfig `json:"-"`
+	SealedSkillID        string `json:"sealedSkillId"`
+	SealedSkillVersionID string `json:"sealedSkillVersionId"`
 }
 
 type canvasImageLayering struct {
@@ -55,6 +56,8 @@ type canvasTextOptions struct {
 	// 画布 Agent 的每一步都带上限：不设时上游按"剩余上下文"放行，思考模型可以把单步
 	// 拖到几分钟（实测 output_tokens 正好吃满可用预算、正文与工具调用皆空）；0 表示不限制。
 	MaxOutputTokens int `json:"maxOutputTokens,omitempty"`
+	// ResponseFormat 声明期望的结构化输出模式（例如 "json_object"）；不支持该参数的通道自动回退。
+	ResponseFormat string `json:"responseFormat,omitempty"`
 }
 
 type agentToolRequests struct {
@@ -100,6 +103,7 @@ type providerConfig struct {
 	VideoWatermark        string                  `json:"videoWatermark"`
 	ArkPrivateAssetUpload string                  `json:"videoArkPrivateAssetUpload"`
 	AudioVoice            string                  `json:"audioVoice"`
+	VoiceProfileID        string                  `json:"voiceProfileId,omitempty"`
 	AudioMode             string                  `json:"audioMode"`
 	AudioFormat           string                  `json:"audioFormat"`
 	AudioSpeed            string                  `json:"audioSpeed"`
@@ -151,18 +155,61 @@ type imageResponse struct {
 	Msg   string                   `json:"msg"`
 }
 
-// 封装技能在报价与执行时都按展开模板、工具后的实际提示词选择参考资料。
-func (s *Service) resolveGenerationPrompt(userID, fallbackPrompt string, input *canvasGenerationInput) error {
+func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string, taskProjectID string, taskType string, fallbackPrompt string, rawInput string) (map[string]interface{}, error) {
+	input, err := parseCanvasGenerationTaskInput(taskType, fallbackPrompt, rawInput)
+	if err != nil {
+		return nil, err
+	}
+	promptTemplateOperation, err := s.prepareCanvasGenerationPrompt(userID, &input)
+	if err != nil {
+		return nil, err
+	}
+	ctx, err = s.prepareCanvasGenerationRuntime(ctx, userID, &input)
+	if err != nil {
+		return nil, err
+	}
+	cleanup := s.setupCanvasTextStreaming(ctx, userID, taskType, &input)
+	defer cleanup()
+	if result, handled, err := s.runWorkflowCanvasGeneration(ctx, userID, &input); handled {
+		return result, err
+	}
+	if err := s.validateCanvasGenerationRequest(ctx, userID, taskProjectID, &input); err != nil {
+		return nil, err
+	}
+	if err := s.prepareCanvasGenerationReferences(ctx, userID, &input); err != nil {
+		return nil, err
+	}
+	return s.dispatchCanvasGenerationTask(ctx, userID, promptTemplateOperation, input)
+}
+
+func parseCanvasGenerationTaskInput(taskType, fallbackPrompt, rawInput string) (canvasGenerationInput, error) {
+	var input canvasGenerationInput
+	if err := json.Unmarshal([]byte(rawInput), &input); err != nil {
+		return input, fmt.Errorf("任务输入解析失败：%w", err)
+	}
 	if strings.TrimSpace(input.Prompt) == "" {
 		input.Prompt = fallbackPrompt
 	}
-	promptTemplateOperation := metadataString(input.Metadata, "promptTemplateOperation")
+	if input.Mode == "" && strings.HasPrefix(taskType, "video_") {
+		input.Mode = "video"
+	}
+	return input, nil
+}
+
+func (s *Service) prepareCanvasGenerationPrompt(userID string, input *canvasGenerationInput) (string, error) {
+	settings, err := parseCanvasGenerationSettings(input.Metadata)
+	if err != nil {
+		return "", fmt.Errorf("生成任务 metadata 解析失败：%w", err)
+	}
+	input.settings = settings
+	input.settingsReady = true
+	promptTemplateOperation := input.settings.PromptTemplate.Operation
 	// 视频节点的最终 Prompt 只取输入框内容，不能被分镜模板替换；图片和文本仍沿用模板能力。
 	if input.Mode != "video" && promptTemplateOperation != "" {
-		values := metadataStringValues(input.Metadata["promptTemplateVariables"])
+		values := input.settings.PromptTemplate.Variables
 		compiled, compileErr := s.compilePrompt(userID, promptTemplateOperation, values)
 		if compileErr != nil {
-			return fmt.Errorf("编译用户提示词失败：%w", compileErr)
+			return "", fmt.Errorf("编译用户提示词失败：%w", compileErr)
 		}
 		input.Prompt = compiled.Content
 		if input.Mode == "image" && promptTemplateOperation == promptOperationStoryboardFirstFrame {
@@ -170,138 +217,160 @@ func (s *Service) resolveGenerationPrompt(userID, fallbackPrompt string, input *
 		}
 	}
 	if strings.TrimSpace(input.Prompt) == "" {
-		return errors.New("prompt is required")
+		return "", errors.New("prompt is required")
 	}
 	// 将 @[tool:type:ID:label:icon] 令牌替换为对应工具的提示词文本
-	var err error
-	input.Prompt, err = s.ResolveToolMentionTokens(userID, input.Mode, input.Prompt)
-	return err
+	resolved, err := s.ResolveToolMentionTokens(userID, input.Mode, input.Prompt)
+	if err != nil {
+		return "", err
+	}
+	input.Prompt = resolved
+	return promptTemplateOperation, nil
 }
 
-func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string, taskProjectID string, taskType string, fallbackPrompt string, rawInput string) (map[string]interface{}, error) {
-	var input canvasGenerationInput
-	if err := json.Unmarshal([]byte(rawInput), &input); err != nil {
-		return nil, fmt.Errorf("任务输入解析失败：%w", err)
-	}
-	if input.Mode == "" && strings.HasPrefix(taskType, "video_") {
-		input.Mode = "video"
-	}
-	if err := s.resolveGenerationPrompt(userID, fallbackPrompt, &input); err != nil {
-		return nil, err
-	}
-	promptTemplateOperation := metadataString(input.Metadata, "promptTemplateOperation")
+func (s *Service) prepareCanvasGenerationRuntime(ctx context.Context, userID string, input *canvasGenerationInput) (context.Context, error) {
 	task, _ := ctx.Value(mediaExecutionTaskKey{}).(model.Task)
 	config, err := s.resolveProviderConfig(input.Config, &task)
 	if err != nil {
-		return nil, err
+		return ctx, err
 	}
 	input.Config = config
 	if config.releaseWithdrawn && resumedProviderRequestID(ctx) == "" {
-		return nil, errors.New("原任务的插件已撤下，无法创建新的上游任务")
+		return ctx, errors.New("原任务的插件已撤下，无法创建新的上游任务")
 	}
 	ctx = withProtocolRegistry(ctx, config.registry)
-	ctx = s.withGenerationSnapshot(ctx, userID, input)
-	if input.Mode == "text" && input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
-		// The same capability contract drives provider output limits, billing
-		// estimates and Agent context budgeting. Never silently fall back to a
-		// transport-specific fixed token count when the model declares one.
-		input.MaxOutputTokens = input.Config.CapabilityConfig.Text.MaxOutputTokens
-	}
-	var textPublisher *taskTextStreamPublisher
-	if input.Mode == "text" && strings.HasPrefix(taskType, "canvas_text") {
-		requestedStream := input.TextOptions.Stream == nil || *input.TextOptions.Stream
-		supportsStream := input.Config.CapabilityConfig == nil || input.Config.CapabilityConfig.Text == nil || input.Config.CapabilityConfig.Text.Streaming == nil || *input.Config.CapabilityConfig.Text.Streaming
-		input.StreamText = requestedStream && supportsStream
-	}
-	if input.Mode == "text" && strings.HasPrefix(taskType, "canvas_text") && input.StreamText {
-		textPublisher = newTaskTextStreamPublisher(s, userID, taskExecutionID(ctx))
-		if input.AgentRequests != nil {
-			textPublisher = newCloudAgentStreamPublisher(s, userID, taskExecutionID(ctx), "assistant_delta")
-			reasoningPublisher := newCloudAgentStreamPublisher(s, userID, taskExecutionID(ctx), "reasoning_delta")
-			input.OnReasoningDelta = reasoningPublisher.Publish
-			defer reasoningPublisher.Close()
+	ctx = s.withGenerationSnapshot(ctx, userID, *input)
+	if input.Mode == "text" {
+		if input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
+			// The same capability contract drives provider output limits, billing
+			// estimates and Agent context budgeting. Never silently fall back to a
+			// transport-specific fixed token count when the model declares one.
+			input.MaxOutputTokens = input.Config.CapabilityConfig.Text.MaxOutputTokens
 		}
-		input.OnTextDelta = textPublisher.Publish
-		defer textPublisher.Close()
-	}
-	if isWorkflowProviderInterface(input.Config.InterfaceType) {
-		if err := s.RequireWorkflowPluginForInterface(input.Config.InterfaceType); err != nil {
-			return nil, err
-		}
-		if err := validateWorkflowProviderPromptLength(input); err != nil {
-			return nil, err
-		}
-		if err := validateWorkflowProviderConfig(input.Mode, input.Config); err != nil {
-			return nil, err
-		}
-		// 工作流参数由工作流字段定义校验，普通模型能力配置不能覆盖它们。
-		if resumedProviderRequestID(ctx) == "" {
-			if err := s.hydrateGenerationMedia(userID, &input, providerMediaHydrationPolicy{}); err != nil {
-				return nil, err
+		if requested := input.TextOptions.MaxOutputTokens; requested > 0 {
+			if input.MaxOutputTokens <= 0 || requested < input.MaxOutputTokens {
+				input.MaxOutputTokens = requested
 			}
 		}
-		return s.runWorkflowProviderTask(ctx, input)
 	}
+	return ctx, nil
+}
+
+func (s *Service) setupCanvasTextStreaming(ctx context.Context, userID, taskType string, input *canvasGenerationInput) func() {
+	if input.Mode != "text" || !strings.HasPrefix(taskType, "canvas_text") {
+		return func() {}
+	}
+	requestedStream := input.TextOptions.Stream == nil || *input.TextOptions.Stream
+	supportsStream := input.Config.CapabilityConfig == nil || input.Config.CapabilityConfig.Text == nil || input.Config.CapabilityConfig.Text.Streaming == nil || *input.Config.CapabilityConfig.Text.Streaming
+	input.StreamText = requestedStream && supportsStream
+	if !input.StreamText {
+		return func() {}
+	}
+	textPublisher := newTaskTextStreamPublisher(s, userID, taskExecutionID(ctx))
+	var reasoningPublisher *taskTextStreamPublisher
+	if input.AgentRequests != nil {
+		textPublisher = newCloudAgentStreamPublisher(s, userID, taskExecutionID(ctx), "assistant_delta")
+		reasoningPublisher = newCloudAgentStreamPublisher(s, userID, taskExecutionID(ctx), "reasoning_delta")
+		input.OnReasoningDelta = reasoningPublisher.Publish
+	}
+	input.OnTextDelta = textPublisher.Publish
+	return func() {
+		textPublisher.Close()
+		if reasoningPublisher != nil {
+			reasoningPublisher.Close()
+		}
+	}
+}
+
+func (s *Service) runWorkflowCanvasGeneration(ctx context.Context, userID string, input *canvasGenerationInput) (map[string]interface{}, bool, error) {
+	if !isWorkflowProviderInterface(input.Config.InterfaceType) {
+		return nil, false, nil
+	}
+	if err := s.RequireWorkflowPluginForInterface(input.Config.InterfaceType); err != nil {
+		return nil, true, err
+	}
+	if err := validateWorkflowProviderPromptLength(*input); err != nil {
+		return nil, true, err
+	}
+	if err := validateWorkflowProviderConfig(input.Mode, input.Config); err != nil {
+		return nil, true, err
+	}
+	// 工作流参数由工作流字段定义校验，普通模型能力配置不能覆盖它们。
+	if resumedProviderRequestID(ctx) == "" {
+		if err := s.hydrateGenerationMedia(userID, input, providerMediaHydrationPolicy{}); err != nil {
+			return nil, true, err
+		}
+	}
+	result, err := s.runWorkflowProviderTask(ctx, *input)
+	return result, true, err
+}
+
+func (s *Service) validateCanvasGenerationRequest(ctx context.Context, userID, taskProjectID string, input *canvasGenerationInput) error {
 	if input.Mode == "image" && input.Metadata != nil {
-		if err := s.applyGenerationStyleProfile(userID, taskProjectID, &input); err != nil {
-			return nil, err
+		if err := s.applyGenerationStyleProfile(userID, taskProjectID, input); err != nil {
+			return err
 		}
 	}
 	if input.Config.APIFormat == "gemini" && input.Config.InterfaceType != string(model.ChannelInterfaceGeminiVeo) && input.Config.InterfaceType != string(model.ChannelInterfaceGeminiImage) {
 		_, hasDeclarativeAgent := agentProtocolAdapterForContext(ctx, input.Config.InterfaceType)
 		if input.AgentRequests == nil || !hasDeclarativeAgent {
-			return nil, errors.New("后端任务队列暂不支持该 Gemini 调用格式，请选择已安装的 Gemini 协议插件")
+			return errors.New("后端任务队列暂不支持该 Gemini 调用格式，请选择已安装的 Gemini 协议插件")
 		}
 	}
 	// Antigravity 渠道的凭据由 agy 资料目录保存，渠道上可以没有 API Key。
 	if strings.TrimSpace(input.Config.BaseURL) == "" || (input.Config.APIFormat != antigravityAPIFormat && strings.TrimSpace(input.Config.APIKey) == "") || strings.TrimSpace(input.Config.Model) == "" {
-		return nil, errors.New("后端生成任务缺少 Base URL、API Key 或模型名")
+		return errors.New("后端生成任务缺少 Base URL、API Key 或模型名")
 	}
-	if err := validateGenerationInterfaceWithRegistry(config.registry, input.Mode, input.Config.InterfaceType); err != nil {
-		return nil, err
+	if err := validateGenerationInterfaceWithRegistry(input.Config.registry, input.Mode, input.Config.InterfaceType); err != nil {
+		return err
 	}
 	if adapter, ok := protocolAdapterForContext(ctx, input.Config.InterfaceType); ok && protocolAuthUsesSecretKey(adapter.Metadata().Auth) && strings.TrimSpace(input.Config.SecretKey) == "" {
-		return nil, fmt.Errorf("%s 协议缺少 Secret Key，请在渠道中配置后重试", adapter.Metadata().Name)
+		return fmt.Errorf("%s 协议缺少 Secret Key，请在渠道中配置后重试", adapter.Metadata().Name)
 	}
 	if input.Config.ChannelID == "" && (input.Mode == "image" || input.Mode == "video") {
-		input.Config.CapabilityConfig, err = customMediaCapability(input.Mode, input.Config, config.registry)
+		capability, err := customMediaCapability(input.Mode, input.Config, input.Config.registry)
 		if err != nil {
-			return nil, err
+			return err
 		}
+		input.Config.CapabilityConfig = capability
 	}
 	switch input.Mode {
 	case "image":
-		if err := validateResolvedImageCapability(&input); err != nil {
-			return nil, err
-		}
+		return validateResolvedImageCapability(input)
 	case "video":
-		if err := validateResolvedVideoCapability(&input); err != nil {
-			return nil, err
-		}
+		return validateResolvedVideoCapability(input)
 	}
-	finalizingDraft := input.Mode == "video" && metadataString(input.Metadata, "videoDraftProviderTaskId") != ""
+	return nil
+}
+
+func (s *Service) prepareCanvasGenerationReferences(ctx context.Context, userID string, input *canvasGenerationInput) error {
+	finalizingDraft := input.Mode == "video" && input.settings.Video.DraftProviderTaskID != ""
 	if !finalizingDraft {
-		if err := s.validateArkPortraitReferences(userID, &input); err != nil {
-			return nil, err
+		if err := s.validateArkPortraitReferences(userID, input); err != nil {
+			return err
 		}
 	}
 	if resumedProviderRequestID(ctx) == "" && !finalizingDraft {
-		if err := validateReferenceTransportProtocol(ctx, input); err != nil {
-			return nil, err
+		if err := validateReferenceTransportProtocol(ctx, *input); err != nil {
+			return err
 		}
-		mediaPolicy := providerMediaHydrationPolicyFor(ctx, input)
-		if err := s.hydrateGenerationMedia(userID, &input, mediaPolicy); err != nil {
-			return nil, err
+		mediaPolicy := providerMediaHydrationPolicyFor(ctx, *input)
+		if err := s.hydrateGenerationMedia(userID, input, mediaPolicy); err != nil {
+			return err
 		}
-		if err := s.prepareArkPrivateAssetReferences(ctx, userID, &input); err != nil {
-			return nil, err
+		if err := s.prepareArkPrivateAssetReferences(ctx, userID, input); err != nil {
+			return err
 		}
 	}
 	if resumedProviderRequestID(ctx) == "" && input.Mode == "video" && input.VideoCapability != nil {
-		if err := validateVideoTask(input.VideoCapability, input); err != nil {
-			return nil, err
+		if err := validateVideoTask(input.VideoCapability, *input); err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+func (s *Service) dispatchCanvasGenerationTask(ctx context.Context, userID, promptTemplateOperation string, input canvasGenerationInput) (map[string]interface{}, error) {
 	switch input.Mode {
 	case "image":
 		result, taskErr := runImageTask(ctx, input)
@@ -310,54 +379,59 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 		}
 		return result, taskErr
 	case "text":
-		if input.AgentRequests != nil {
-			input, err = resolveAgentResourcePlaceholders(input, true)
-			if err != nil {
-				return nil, err
-			}
-			return runAgentToolTask(ctx, input)
-		}
-		var result map[string]interface{}
-		var taskErr error
-		if input.SealedSkillID != "" {
-			// 在鉴权、协议及素材校验后才允许导航。只有最终回复使用任务的流式回调和账单。
-			nav, err := s.openSealedNavigation(input, task)
-			if err != nil {
-				return nil, sealedNavigationError{err}
-			}
-			ctx = context.WithValue(ctx, sealedRequestKey{}, true)
-			instructions, err := nav.navigate(ctx, input, runTextTask)
-			if err != nil {
-				return nil, sealedNavigationError{err}
-			}
-			if strings.TrimSpace(input.Config.SystemPrompt) != "" {
-				instructions += "\n\n" + input.Config.SystemPrompt
-			}
-			input.Config.SystemPrompt = instructions
-			result, taskErr = runTextTask(ctx, input)
-		} else if draft, ok := ecommercePlanningBatchable(input); ok {
-			result, taskErr = runEcommercePlanningBatches(ctx, input, draft)
-		} else {
-			result, taskErr = runTextTask(ctx, input)
-		}
-		if taskErr == nil && input.SealedSkillID != "" {
-			// 封装任务不保存模型思考过程，结果只有正文。
-			result = map[string]interface{}{"mode": "text", "text": result["text"]}
-		}
-		if taskErr == nil {
-			taskErr = s.validateEcommerceWorkbenchResult(userID, input, result)
-		}
-		if taskErr == nil && promptTemplateOperation != "" {
-			taskErr = validatePromptTemplateResult(promptTemplateOperation, result)
-		}
-		return result, taskErr
+		return s.dispatchCanvasTextGenerationTask(ctx, userID, promptTemplateOperation, input)
 	case "video":
 		return runVideoTask(ctx, input)
 	case "audio":
-		return runAudioTask(ctx, input)
+		return s.runVoiceSynthesis(ctx, userID, input)
 	default:
 		return nil, fmt.Errorf("不支持的生成模式：%s", input.Mode)
 	}
+}
+
+func (s *Service) dispatchCanvasTextGenerationTask(ctx context.Context, userID, promptTemplateOperation string, input canvasGenerationInput) (map[string]interface{}, error) {
+	if input.AgentRequests != nil {
+		resolved, err := resolveAgentResourcePlaceholders(input, true)
+		if err != nil {
+			return nil, err
+		}
+		return runAgentToolTask(ctx, resolved)
+	}
+	var result map[string]interface{}
+	var taskErr error
+	task, _ := ctx.Value(mediaExecutionTaskKey{}).(model.Task)
+	if input.SealedSkillID != "" {
+		// 在鉴权、协议及素材校验后才允许导航。只有最终回复使用任务的流式回调和账单。
+		nav, err := s.openSealedNavigation(input, task)
+		if err != nil {
+			return nil, sealedNavigationError{err}
+		}
+		ctx = context.WithValue(ctx, sealedRequestKey{}, true)
+		instructions, err := nav.navigate(ctx, input, runTextTask)
+		if err != nil {
+			return nil, sealedNavigationError{err}
+		}
+		if strings.TrimSpace(input.Config.SystemPrompt) != "" {
+			instructions += "\n\n" + input.Config.SystemPrompt
+		}
+		input.Config.SystemPrompt = instructions
+		result, taskErr = runTextTask(ctx, input)
+	} else if draft, ok := ecommercePlanningBatchable(input); ok {
+		result, taskErr = runEcommercePlanningBatches(ctx, input, draft)
+	} else {
+		result, taskErr = runTextTask(ctx, input)
+	}
+	if taskErr == nil && input.SealedSkillID != "" {
+		// 封装任务不保存模型思考过程，结果只有正文。
+		result = map[string]interface{}{"mode": "text", "text": result["text"]}
+	}
+	if taskErr == nil {
+		taskErr = s.validateEcommerceWorkbenchResult(userID, input, result)
+	}
+	if taskErr == nil && promptTemplateOperation != "" {
+		taskErr = validatePromptTemplateResult(promptTemplateOperation, result)
+	}
+	return result, taskErr
 }
 
 type providerMediaHydrationPolicy struct {
@@ -586,43 +660,85 @@ func systemChannelIDFromBaseURL(baseURL string) string {
 }
 
 func openAIImageInputURL(media providerMedia) (string, error) {
-	value := strings.TrimSpace(media.DataURL)
-	if strings.HasPrefix(value, "data:image/") {
-		return value, nil
-	}
-	if strings.HasPrefix(value, "data:") {
-		return "", errors.New("参考图片 MIME 类型无效，请重新读取或上传图片")
-	}
-	value = strings.TrimSpace(media.URL)
-	if strings.HasPrefix(value, "data:image/") || isPublicMediaURL(value) {
-		return value, nil
-	}
-	if strings.HasPrefix(value, "data:") {
-		return "", errors.New("参考图片 MIME 类型无效，请重新读取或上传图片")
-	}
-	return "", errors.New("OpenAI 文本多模态参考图片需要公网 URL 或 base64 data URL")
+	return typedProviderMediaURL(media, "data:image/", "参考图片 MIME 类型无效，请重新读取或上传图片", "OpenAI 文本多模态参考图片需要公网 URL 或 base64 data URL")
 }
 
 func openAIVideoInputURL(media providerMedia) (string, error) {
-	value := strings.TrimSpace(media.DataURL)
-	if strings.HasPrefix(value, "data:video/") {
-		return value, nil
-	}
-	if strings.HasPrefix(value, "data:") {
-		return "", errors.New("参考视频 MIME 类型无效，请重新读取或上传视频")
-	}
-	value = strings.TrimSpace(media.URL)
-	if strings.HasPrefix(value, "data:video/") || isPublicMediaURL(value) {
-		return value, nil
-	}
-	if strings.HasPrefix(value, "data:") {
-		return "", errors.New("参考视频 MIME 类型无效，请重新读取或上传视频")
-	}
-	return "", errors.New("文本多模态参考视频需要公网 URL 或 base64 data URL")
+	return typedProviderMediaURL(media, "data:video/", "参考视频 MIME 类型无效，请重新读取或上传视频", "文本多模态参考视频需要公网 URL 或 base64 data URL")
 }
 
-func firstNonEmptyString(values ...string) string {
-	return kernel.FirstNonEmpty(values...)
+func typedProviderMediaURL(media providerMedia, dataPrefix, invalidMIMEMsg, missingURLMsg string) (string, error) {
+	value := strings.TrimSpace(media.DataURL)
+	if strings.HasPrefix(value, dataPrefix) {
+		return value, nil
+	}
+	if strings.HasPrefix(value, "data:") {
+		return "", errors.New(invalidMIMEMsg)
+	}
+	value = strings.TrimSpace(media.URL)
+	if strings.HasPrefix(value, dataPrefix) || isPublicMediaURL(value) {
+		return value, nil
+	}
+	if strings.HasPrefix(value, "data:") {
+		return "", errors.New(invalidMIMEMsg)
+	}
+	return "", errors.New(missingURLMsg)
+}
+
+func collectOpenAIImageInputURLs(images []providerMedia) ([]string, error) {
+	urls := make([]string, 0, len(images))
+	for _, image := range images {
+		value, err := openAIImageInputURL(image)
+		if err != nil {
+			return nil, err
+		}
+		urls = append(urls, value)
+	}
+	return urls, nil
+}
+
+// parseBase64DataURL 解析标准 data:<mime>;base64,<payload> 字符串。
+func parseBase64DataURL(value string) (mimeType string, encoded string, ok bool) {
+	header, payload, found := strings.Cut(value, ",")
+	if !found || !strings.HasPrefix(header, "data:") || payload == "" {
+		return "", "", false
+	}
+	if !strings.HasSuffix(strings.ToLower(header), ";base64") {
+		return "", "", false
+	}
+	mimeType = header[len("data:") : len(header)-len(";base64")]
+	if mimeType == "" {
+		return "", "", false
+	}
+	return mimeType, payload, true
+}
+
+func decodeProviderDataURL(value string) (string, []byte, error) {
+	mimeType, encoded, ok := parseBase64DataURL(value)
+	if !ok {
+		return "", nil, errors.New("data URL 格式无效")
+	}
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	return mimeType, data, err
+}
+
+func unwrapDataObject(payload map[string]interface{}) map[string]interface{} {
+	if data, ok := payload["data"].(map[string]interface{}); ok {
+		return data
+	}
+	return payload
+}
+
+// extractJSONTaskID 依次从顶层与 data 嵌套对象提取上游任务 ID。
+func extractJSONTaskID(payload map[string]interface{}, keys ...string) (string, error) {
+	id, err := firstJSONString(payload, keys...)
+	if err != nil || id != "" {
+		return id, err
+	}
+	if data, ok := payload["data"].(map[string]interface{}); ok {
+		return firstJSONString(data, keys...)
+	}
+	return "", nil
 }
 
 func dataURL(mimeType string, data []byte) string {

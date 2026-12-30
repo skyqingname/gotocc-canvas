@@ -332,39 +332,42 @@ func (s *Service) runBridgeSweep(now time.Time) {
 		}
 	}
 	// 3. Mark stale in-flight attempts as reconciling (NEVER auto-retry or re-dispatch).
-	if stale, err := s.repo.StaleBridgeJobsForReconcile(now, now.Add(-bridge.OfflineAfter), 50); err == nil {
-		for _, job := range stale {
-			if s.bridgeHub().IsConnected(job.DeviceID) {
-				continue
-			}
-			_ = s.repo.WithBridgeTx(func(tx *gorm.DB) error {
-				var current model.BridgeJob
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "id = ?", job.ID).Error; err != nil {
-					return err
-				}
-				if current.ReconcileState != bridge.ReconcileObserved || (current.ExecutionPhase != bridge.PhaseStartAuthorized && current.ExecutionPhase != bridge.PhaseStarting && current.ExecutionPhase != bridge.PhaseSubmitted && current.ExecutionPhase != bridge.PhaseRunning) {
-					return nil
-				}
-				var attempt model.BridgeJobAttempt
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&attempt, "id = ? AND job_id = ?", current.ActiveAttemptID, current.ID).Error; err != nil {
-					return err
-				}
-				if err := tx.Model(&model.BridgeJob{}).Where("id = ?", current.ID).Updates(map[string]any{
-					"reconcile_state": bridge.ReconcileReconciling,
-					"updated_at":      now,
-				}).Error; err != nil {
-					return err
-				}
-				if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", attempt.ID).Updates(map[string]any{
-					"reconcile_state": bridge.ReconcileReconciling,
-					"updated_at":      now,
-				}).Error; err != nil {
-					return err
-				}
-				return s.repo.AppendBridgeJobEventTx(tx, current.ID, current.UserID, attempt.ID, "device_lost_reconciling", map[string]any{
-					"message": "设备失联，任务结果待重连核对（不会自动重跑）",
-				}, now)
-			})
+	stale, err := s.repo.StaleBridgeJobsForReconcile(now.Add(-bridge.OfflineAfter), 50)
+	if err != nil {
+		slog.Warn("stale bridge job reconcile load failed", "error", err)
+		return
+	}
+	for _, job := range stale {
+		if s.bridgeHub().IsConnected(job.DeviceID) {
+			continue
 		}
+		_ = s.repo.WithBridgeTx(func(tx *gorm.DB) error {
+			var current model.BridgeJob
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&current, "id = ?", job.ID).Error; err != nil {
+				return err
+			}
+			if current.ReconcileState != bridge.ReconcileObserved || (current.ExecutionPhase != bridge.PhaseStartAuthorized && current.ExecutionPhase != bridge.PhaseStarting && current.ExecutionPhase != bridge.PhaseSubmitted && current.ExecutionPhase != bridge.PhaseRunning) {
+				return nil
+			}
+			var attempt model.BridgeJobAttempt
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&attempt, "id = ? AND job_id = ?", current.ActiveAttemptID, current.ID).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&model.BridgeJob{}).Where("id = ?", current.ID).Updates(map[string]any{
+				"reconcile_state": bridge.ReconcileReconciling,
+				"updated_at":      now,
+			}).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", attempt.ID).Updates(map[string]any{
+				"reconcile_state": bridge.ReconcileReconciling,
+				"updated_at":      now,
+			}).Error; err != nil {
+				return err
+			}
+			return s.repo.AppendBridgeJobEventTx(tx, current.ID, current.UserID, attempt.ID, "device_lost_reconciling", map[string]any{
+				"message": "设备失联，任务结果待重连核对（不会自动重跑）",
+			}, now)
+		})
 	}
 }
