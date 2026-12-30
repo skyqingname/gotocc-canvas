@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Button, Modal } from "antd";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import type { GenerationTask } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
-const VideoPlayer = lazy(() => import("@/components/video-player").then((module) => ({ default: module.VideoPlayer })));
+import { VideoPlayer } from "@/components/canvas/canvas-video-player";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { CanvasTaskDetails } from "./canvas-task-details";

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { Box, Camera, Clapperboard, Lightbulb, LockKeyhole, Move3d, Timer, MousePointerClick } from "lucide-react";
 
 import { CachedResourceImage } from "@/components/cached-resource-image";
@@ -7,8 +7,10 @@ import { gatePrevisPreviewFailure, resolvePrevisActiveShot, resolvePrevisPreview
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import type { CanvasNodeData } from "@/types/canvas";
 import type { PrevisScene } from "@/types/previs";
-import { PrevisMiniViewport } from "./previs-mini-viewport";
+import { preloadableLazy } from "@/lib/preloadable-lazy";
 import "./canvas-previs-node-card.css";
+
+export const PrevisMiniViewport = preloadableLazy(() => import("./previs-mini-viewport").then((module) => ({ default: module.PrevisMiniViewport })));
 
 export function CanvasPrevisNodePanel({ node, scene, readNodeContent, onOpen, professional = true }: { node: CanvasNodeData; scene: PrevisScene | null; readNodeContent: PrevisNodeContentReader; onOpen: () => void; professional?: boolean }) {
     const theme = canvasThemes[useActiveTheme()];
@@ -51,7 +53,7 @@ export function CanvasPrevisNodePanel({ node, scene, readNodeContent, onOpen, pr
                 {preview.kind === "image"
                     ? <CachedResourceImage src={preview.url} storageKey={preview.storageKey} alt={`${title} 已回写的世界引擎构图`} className="previs-node-preview-image" draggable={false} eager fallback={<PrevisPreviewState kind="empty" theme={theme} />} onError={() => setFailedUrl(preview.url || preview.storageKey || "" )} />
                     : scene && scene.objects.length > 0
-                        ? <PrevisMiniViewport scene={scene} />
+                        ? <Suspense fallback={<div className="h-full w-full" />}><PrevisMiniViewport scene={scene} /></Suspense>
                         : <PrevisPreviewState kind={preview.kind} theme={theme} />}
                 <span className={`previs-node-preview-cta ${professional ? "group-hover:opacity-100 group-focus-visible:opacity-100" : "opacity-100"}`} style={{ background: `${theme.toolbar.panel}e8`, color: theme.node.text }}>
                     {professional ? <><Move3d className="size-3.5" />进入世界引擎</> : <><LockKeyhole className="size-3.5" />专业模式可编辑</>}

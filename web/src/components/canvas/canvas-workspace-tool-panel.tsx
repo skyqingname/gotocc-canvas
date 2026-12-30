@@ -1,14 +1,14 @@
 import { useUserStore } from "@/stores/use-user-store";
 import { FEED_TABS, SUB_TAB_TAGS, toAbsoluteUrl } from "@/lib/canvas/canvas-tool-presentation";
 type FeedTab = ToolScope;
-import { lazy, Suspense, memo, useEffect, useMemo, useRef, useState, type UIEvent } from "react";
+import { Suspense, memo, useEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Eye, Loader2, MoreHorizontal, Plus, Star, Trash2, Upload, Wrench, X } from "lucide-react";
 import { App, Button, Dropdown, Form, Input, Radio, Space, type MenuProps } from "antd";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { AppModal } from "@/components/ui/product/app-modal";
-const VideoPlayer = lazy(() => import("@/components/video-player").then((module) => ({ default: module.VideoPlayer })));
+import { VideoPlayer } from "./canvas-video-player";
 import { WorkspaceErrorState, WorkspaceState } from "@/components/layout/workspace-state";
 import { uploadMediaFile } from "@/services/file-storage";
 import { uploadImage } from "@/services/image-storage";

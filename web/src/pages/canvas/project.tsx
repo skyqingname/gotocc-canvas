@@ -13,7 +13,8 @@ import { createCanvasStateWriter } from "@/lib/canvas/canvas-editor-state";
 import { canCancelGenerationTask } from "@/lib/generation-task-display";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Dispatch, MouseEvent as ReactMouseEvent, SetStateAction } from "react";
+import type { Dispatch, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from "react";
+import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -163,15 +164,11 @@ import { canDownloadCanvasNodeMedia } from "@/lib/canvas/canvas-media-download";
 import { CanvasSyncStatus } from "./canvas-sync-status";
 import { CanvasFocusModeBar } from "@/components/canvas/canvas-focus-mode-bar";
 import { CanvasProjectContextMenu } from "./canvas-project-context-menu";
-const CanvasProjectMediaDialogs = lazy(() => import("./canvas-project-media-dialogs").then((module) => ({ default: module.CanvasProjectMediaDialogs })));
-const CanvasImageCollageDialog = lazy(() => import("./canvas-image-collage-dialog").then((module) => ({ default: module.CanvasImageCollageDialog })));
 import { CanvasProjectSelectionToolbar } from "./canvas-project-selection-toolbar";
-const CanvasProjectStatusDialogs = lazy(() => import("./canvas-project-status-dialogs").then((module) => ({ default: module.CanvasProjectStatusDialogs })));
 import { canvasTaskDetailKey } from "./canvas-task-details";
 import { CanvasProjectWorldLayers } from "./canvas-project-world-layers";
 import { CanvasNodeActionContext, type CanvasNodeActionContextValue } from "@/components/canvas/canvas-node-action-context";
 import { bringCanvasNodeToFront, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
-const AiArtCritiqueModal = lazy(() => import("@/components/canvas/art-critique/ai-art-critique-modal").then((module) => ({ default: module.AiArtCritiqueModal })));
 import { CanvasNodeGraphContext, type CanvasNodeGraphContextValue } from "@/components/canvas/canvas-node-graph-context";
 import { CanvasRefreshShell } from "./canvas-refresh-shell";
 import { canvasOpeningSignal, releaseCanvasOpening, warmCanvasImages } from "./preload-canvas-project";
@@ -232,8 +229,12 @@ import { copyImageToSystemClipboard } from "./canvas-clipboard";
 const CanvasPrevisWorkbench = lazy(() => import("@/components/canvas/previs/canvas-previs-workbench").then((module) => ({ default: module.CanvasPrevisWorkbench })));
 const CanvasCutEditor = lazy(() => import("./canvas-cut-editor"));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
-const CanvasVideoSegmentDialog = lazy(() => import("@/components/canvas/canvas-video-segment-dialog").then((module) => ({ default: module.CanvasVideoSegmentDialog })));
-const CanvasEmotionWorkspace = lazy(() => import("@/components/canvas/canvas-emotion-workspace").then((module) => ({ default: module.CanvasEmotionWorkspace })));
+const CanvasProjectMediaDialogs = preloadableLazy(() => import("./canvas-project-media-dialogs").then((module) => ({ default: module.CanvasProjectMediaDialogs })));
+const CanvasProjectStatusDialogs = preloadableLazy(() => import("./canvas-project-status-dialogs").then((module) => ({ default: module.CanvasProjectStatusDialogs })));
+const AiArtCritiqueModal = preloadableLazy(() => import("@/components/canvas/art-critique/ai-art-critique-modal").then((module) => ({ default: module.AiArtCritiqueModal })));
+const CanvasImageCollageDialog = preloadableLazy(() => import("./canvas-image-collage-dialog").then((module) => ({ default: module.CanvasImageCollageDialog })));
+const CanvasVideoSegmentDialog = preloadableLazy(() => import("@/components/canvas/canvas-video-segment-dialog").then((module) => ({ default: module.CanvasVideoSegmentDialog })));
+const CanvasEmotionWorkspace = preloadableLazy(() => import("@/components/canvas/canvas-emotion-workspace").then((module) => ({ default: module.CanvasEmotionWorkspace })));
 
 const CanvasTextEditorModal = lazy(() => import("@/components/canvas/canvas-text-editor-modal").then((module) => ({ default: module.CanvasTextEditorModal })));
 
@@ -254,6 +255,14 @@ function visibleGenerationBatch(node: CanvasNodeData) {
         if (batches[index].status === "queued" || batches[index].status === "running") return batches[index];
     }
     return batches.at(-1);
+}
+
+function DialogsOnFirstOpen({ open, children }: { open: boolean; children: ReactNode }) {
+    const [opened, setOpened] = useState(open);
+    useEffect(() => {
+        if (open) setOpened(true);
+    }, [open]);
+    return open || opened ? <Suspense fallback={null}>{children}</Suspense> : null;
 }
 
 export default function CanvasPage() {
@@ -4123,7 +4132,7 @@ function CanvasViewportPage() {
                                 </Suspense>
                             ) : null}
 
-                            <Suspense fallback={null}>
+                            <DialogsOnFirstOpen open={Boolean(artCritiqueNode)}>
                                 <AiArtCritiqueModal
                                     startRequestId={artCritiqueStartRequest && artCritiqueStartRequest.nodeId === artCritiqueNode?.id ? artCritiqueStartRequest.id : undefined}
                                     restartRequested={artCritiqueStartRequest?.nodeId === artCritiqueNode?.id && artCritiqueStartRequest?.restart}
@@ -4133,7 +4142,7 @@ function CanvasViewportPage() {
                                     onClose={() => setArtCritiqueNodeId(null)}
                                     onUpdateState={(nodeId, state) => handleConfigNodeChange(nodeId, { artCritique: state })}
                                 />
-                            </Suspense>
+                            </DialogsOnFirstOpen>
 
                             <CanvasPanoramaConfigModal
                                 open={Boolean(panoramaConfigNodeId)}
@@ -4246,7 +4255,7 @@ function CanvasViewportPage() {
                                 onVideoInputModeChange={(storyboardVideoInputMode) => activeScriptNode && handleConfigNodeChange(activeScriptNode.id, { storyboardVideoInputMode })}
                             />
 
-                            <Suspense fallback={null}>
+                            <DialogsOnFirstOpen open={Boolean(cropNode || annotationNode || annotationEditNodeId || regionEditNode || imageEditNode || layerDecompositionNodeId || textEditNodeId || upscaleNode)}>
                                 <CanvasProjectMediaDialogs
                                     cropNode={cropNode}
                                     annotationNode={annotationNode}
@@ -4282,9 +4291,9 @@ function CanvasViewportPage() {
                                     onUpscale={(node, params) => void upscaleImageNode(node, params)}
                                     config={effectiveConfig}
                                 />
-                            </Suspense>
+                            </DialogsOnFirstOpen>
 
-                            <Suspense fallback={null}>
+                            <DialogsOnFirstOpen open={Boolean(taskDetail || superResolveNode || previewNode || clearConfirmOpen)}>
                                 <CanvasProjectStatusDialogs
                                     task={taskDetail}
                                     onCloseTask={closeTaskDetails}
@@ -4297,7 +4306,7 @@ function CanvasViewportPage() {
                                     onCancelClear={() => setClearConfirmOpen(false)}
                                     onConfirmClear={clearCanvas}
                                 />
-                            </Suspense>
+                            </DialogsOnFirstOpen>
 
                             <BatchGenerationSettingsDialog open={batchGenDialogOpen} config={batchGenDialogConfig} rowCount={batchGenDialogRowCount} concurrency={batchGenDialogConcurrency} onClose={closeBatchGenDialog} onConfirm={confirmBatchGenDialog} />
 

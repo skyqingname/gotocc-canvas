@@ -1,4 +1,5 @@
-import { Fragment, lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { Check, ChevronDown, ChevronLeft, Coins, Cpu } from "lucide-react";
 import { Popover } from "antd";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
@@ -18,7 +19,9 @@ import { ModelTags } from "@/components/model-tags";
 import { referenceCapabilityTag } from "@/lib/model-tags";
 import { quoteModel, type LogicalModelQuote, type PublicChannelModelAvailability, type PublicChannelModelAvailabilityRun } from "@/services/api/logical-models";
 
-const ModelLogo = lazy(() => import("@/components/model-logo").then((module) => ({ default: module.ModelLogo })));
+export const ModelLogo = preloadableLazy(() => import("@/components/model-logo").then((module) => ({ default: module.ModelLogo })), {
+    fallback: ({ size }) => <Cpu className="shrink-0 text-foreground/45" size={size} aria-hidden />,
+});
 
 type ModelPickerProps = {
     config: AiConfig;
@@ -260,9 +263,7 @@ export function ModelPicker({
                                     }}
                                 >
                                     <span className="canvas-model-picker-brand-icon">
-                                        <Suspense fallback={<Cpu className="shrink-0 text-foreground/45" size={22} aria-hidden />}>
-                                            <ModelLogo icon={group.icon} size={22} />
-                                        </Suspense>
+                                        <ModelLogo icon={group.icon} size={22} />
                                     </span>
                                     <span className="canvas-model-picker-brand-copy">
                                         <span className="flex items-center gap-2 min-w-0">
@@ -291,9 +292,7 @@ export function ModelPicker({
                                 return (
                                     <button key={group.key} type="button" className={cn("canvas-model-picker-brand", activeGroupKey === group.key && "is-active")} aria-pressed={activeGroupKey === group.key} onClick={() => setActiveGroupKey(group.key)}>
                                         <span className="canvas-model-picker-brand-icon">
-                                            <Suspense fallback={<Cpu className="shrink-0 text-foreground/45" size={22} aria-hidden />}>
-                                                <ModelLogo icon={group.icon} size={22} />
-                                            </Suspense>
+                                            <ModelLogo icon={group.icon} size={22} />
                                         </span>
                                         <span className="canvas-model-picker-brand-copy">
                                             <span className="flex items-center gap-2 min-w-0">
@@ -953,9 +952,5 @@ function modelMenuMeta(model: string, capability?: ModelCapability): { descripti
 }
 
 export function ModelIcon({ config, model, icon }: { config?: AiConfig; model?: string; icon?: string }) {
-    return (
-        <Suspense fallback={<Cpu className="shrink-0 text-foreground/45" size={14} aria-hidden />}>
-            <ModelLogo icon={icon || (config && model ? modelIcon(config, model) : "")} size={14} />
-        </Suspense>
-    );
+    return <ModelLogo icon={icon || (config && model ? modelIcon(config, model) : "")} size={14} />;
 }
