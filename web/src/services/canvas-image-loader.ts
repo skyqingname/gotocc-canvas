@@ -1,6 +1,8 @@
+import { multiplexed } from "@/lib/module-preload";
 import { getActiveUserScope } from "@/lib/user-scope";
 
 const MAX_ACTIVE_IMAGE_PREPARATIONS = 4;
+const HIGH_PRIORITY_IMAGE_LIMIT = 10;
 const IMAGE_PREPARATION_TIMEOUT_MS = 60_000;
 const MAX_CACHED_IMAGES = 48;
 const MAX_CACHED_PIXELS = 16_000_000;
@@ -13,7 +15,7 @@ let preparedPixels = 0;
 let preparationScope = "";
 
 /** Share work across nodes and LOD remounts without letting one consumer cancel the others. */
-export function prepareCanvasImage(src: string, signal: AbortSignal, timeoutMs = IMAGE_PREPARATION_TIMEOUT_MS): Promise<HTMLImageElement> {
+export function prepareCanvasImage(src: string, signal: AbortSignal, timeoutMs = IMAGE_PREPARATION_TIMEOUT_MS, fetchPriority: "auto" | "high" = "auto"): Promise<HTMLImageElement> {
     if (signal.aborted) return Promise.reject(abortError());
     const scope = getActiveUserScope();
     if (scope !== preparationScope) {
@@ -38,7 +40,7 @@ export function prepareCanvasImage(src: string, signal: AbortSignal, timeoutMs =
     let pending = preparations.get(src);
     if (!pending) {
         const controller = new AbortController();
-        const entry: SharedPreparation = { controller, consumers: 0, promise: enqueueCanvasImage(src, controller.signal, timeoutMs) };
+        const entry: SharedPreparation = { controller, consumers: 0, promise: enqueueCanvasImage(src, controller.signal, timeoutMs, fetchPriority) };
         entry.promise = entry.promise
             .then((image) => {
                 if (controller.signal.aborted || scope !== getActiveUserScope() || preparations.get(src) !== entry) throw abortError();
@@ -94,6 +96,7 @@ export function prepareCanvasImage(src: string, signal: AbortSignal, timeoutMs =
 
 type ImagePreparationJob = {
     src: string;
+    fetchPriority: "auto" | "high";
     signal: AbortSignal;
     resolve: (image: HTMLImageElement) => void;
     reject: (error: unknown) => void;
@@ -107,8 +110,9 @@ type ImagePreparationJob = {
 
 const queue: ImagePreparationJob[] = [];
 let activePreparations = 0;
+let activeHighPriorityPreparations = 0;
 
-// 正在真正下载/解码的图片地址（受并发上限约束，最多 MAX_ACTIVE_IMAGE_PREPARATIONS 个）。
+// 正在真正下载/解码的图片地址。普通图片最多 MAX_ACTIVE_IMAGE_PREPARATIONS 个，高优先级缩略图在 h2/h3 下单独放宽。
 // 加载骨架只给这些节点播放微光：排队中的上百个节点若同时播放整块尺寸的动画图层，平移缩放会明显掉帧。
 const activeSources = new Map<string, number>();
 const activeListeners = new Set<() => void>();
@@ -130,10 +134,10 @@ export function isCanvasImageActive(src: string) {
 }
 
 /** Load and decode one image under a shared concurrency budget. Queued work is cancellable. */
-function enqueueCanvasImage(src: string, signal: AbortSignal, timeoutMs: number): Promise<HTMLImageElement> {
+function enqueueCanvasImage(src: string, signal: AbortSignal, timeoutMs: number, fetchPriority: "auto" | "high"): Promise<HTMLImageElement> {
     if (signal.aborted) return Promise.reject(abortError());
     return new Promise((resolve, reject) => {
-        const job: ImagePreparationJob = { src, signal, resolve, reject, started: false, settled: false, timeoutMs, onAbort: () => {} };
+        const job: ImagePreparationJob = { src, fetchPriority, signal, resolve, reject, started: false, settled: false, timeoutMs, onAbort: () => {} };
         job.onAbort = () => {
             if (job.settled) return;
             if (!job.started) {
@@ -152,18 +156,18 @@ function enqueueCanvasImage(src: string, signal: AbortSignal, timeoutMs: number)
 }
 
 export function canvasImagePreparationStats() {
-    return { active: activePreparations, queued: queue.length, limit: MAX_ACTIVE_IMAGE_PREPARATIONS };
+    return { active: activePreparations, queued: queue.length, limit: MAX_ACTIVE_IMAGE_PREPARATIONS + (multiplexed ? HIGH_PRIORITY_IMAGE_LIMIT : 0) };
 }
 
 function pump() {
-    while (activePreparations < MAX_ACTIVE_IMAGE_PREPARATIONS && queue.length) {
-        const job = queue.shift()!;
-        if (job.settled || job.signal.aborted) {
-            settle(job, undefined, abortError());
-            continue;
-        }
+    while (queue.length && (multiplexed || activePreparations < MAX_ACTIVE_IMAGE_PREPARATIONS)) {
+        let index = activeHighPriorityPreparations < HIGH_PRIORITY_IMAGE_LIMIT ? queue.findIndex((job) => job.fetchPriority === "high") : -1;
+        if (index < 0 && activePreparations - activeHighPriorityPreparations < MAX_ACTIVE_IMAGE_PREPARATIONS) index = queue.findIndex((job) => job.fetchPriority === "auto");
+        if (index < 0) break;
+        const [job] = queue.splice(index, 1);
         job.started = true;
         activePreparations += 1;
+        if (job.fetchPriority === "high") activeHighPriorityPreparations += 1;
         markActiveSource(job.src, 1);
         job.timeout = setTimeout(() => {
             job.image?.removeAttribute("src");
@@ -172,6 +176,7 @@ function pump() {
 
         const image = new Image();
         job.image = image;
+        image.fetchPriority = job.fetchPriority;
         image.decoding = "async";
         image.onload = () => {
             if (job.settled || job.signal.aborted) return;
@@ -198,6 +203,7 @@ function settle(job: ImagePreparationJob, image?: HTMLImageElement, error?: unkn
     }
     if (job.started) {
         activePreparations = Math.max(0, activePreparations - 1);
+        if (job.fetchPriority === "high") activeHighPriorityPreparations = Math.max(0, activeHighPriorityPreparations - 1);
         markActiveSource(job.src, -1);
         pump();
     }

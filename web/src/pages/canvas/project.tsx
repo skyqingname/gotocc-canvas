@@ -13,7 +13,11 @@ import { createCanvasStateWriter } from "@/lib/canvas/canvas-editor-state";
 import { canCancelGenerationTask } from "@/lib/generation-task-display";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Dispatch, MouseEvent as ReactMouseEvent, SetStateAction } from "react";
+import type { Dispatch, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from "react";
+import { preloadableLazy, preloadWhenIdle } from "@/lib/preloadable-lazy";
+import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown-lazy";
+import { VideoPlayer } from "@/components/canvas/canvas-video-player";
+import { ModelLogo } from "@/components/model-picker";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -62,7 +66,6 @@ import { createStyleProfileSnapshot, resolveStyleProfile, serializeStyleProfile 
 import { CanvasNodeToolbar, CanvasNodeInfoModal } from "@/components/canvas/canvas-node-toolbar";
 import { CanvasMediaVersionModal } from "@/components/canvas/canvas-media-version-modal";
 import { CanvasVideoFrameDialog } from "@/components/canvas/canvas-video-frame-dialog";
-import { CanvasVideoSegmentDialog } from "@/components/canvas/canvas-video-segment-dialog";
 import { CanvasVideoEnhanceDialog } from "@/components/canvas/canvas-video-enhance-dialog";
 import { CanvasVideoDepthDialog } from "@/components/canvas/canvas-video-depth-dialog";
 import { listVideoProcessingModels } from "@/lib/canvas/canvas-video-processing";
@@ -107,7 +110,7 @@ import { useCanvasAudioStem } from "./use-canvas-audio-stem";
 import { CanvasAudioStemDialog } from "@/components/canvas/canvas-audio-stem-dialog";
 import { CanvasAudioStemTask } from "@/components/canvas/canvas-audio-stem-task";
 import { storyboardMinNodeHeight } from "@/lib/canvas/canvas-storyboard-layout";
-import { CanvasPrevisNodePanel } from "@/components/canvas/previs/canvas-previs-node-panel";
+import { CanvasPrevisNodePanel, PrevisMiniViewport } from "@/components/canvas/previs/canvas-previs-node-panel";
 import { useFocusMode } from "@/hooks/use-focus-mode";
 import { canvasReferenceCycleNodeIds, canvasResourceMentionConfigId, canvasResourceMentionReceiverId, connectCanvasResourceMention, getDisallowedCanvasReferenceTypes, isCanvasReferenceTypeAllowed } from "@/lib/canvas/canvas-resource-mention";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
@@ -164,20 +167,16 @@ import { canDownloadCanvasNodeMedia } from "@/lib/canvas/canvas-media-download";
 import { CanvasSyncStatus } from "./canvas-sync-status";
 import { CanvasFocusModeBar } from "@/components/canvas/canvas-focus-mode-bar";
 import { CanvasProjectContextMenu } from "./canvas-project-context-menu";
-import { CanvasProjectMediaDialogs } from "./canvas-project-media-dialogs";
-import { CanvasImageCollageDialog } from "./canvas-image-collage-dialog";
 import { CanvasProjectSelectionToolbar } from "./canvas-project-selection-toolbar";
-import { CanvasProjectStatusDialogs } from "./canvas-project-status-dialogs";
 import { canvasTaskDetailKey } from "./canvas-task-details";
 import { CanvasProjectWorldLayers } from "./canvas-project-world-layers";
 import { CanvasNodeActionContext, type CanvasNodeActionContextValue } from "@/components/canvas/canvas-node-action-context";
 import { bringCanvasNodeToFront, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
-import { AiArtCritiqueModal } from "@/components/canvas/art-critique/ai-art-critique-modal";
 import { CanvasNodeGraphContext, type CanvasNodeGraphContextValue } from "@/components/canvas/canvas-node-graph-context";
 import { CanvasRefreshShell } from "./canvas-refresh-shell";
+import { canvasOpeningSignal, releaseCanvasOpening, warmCanvasImages } from "./preload-canvas-project";
 import { canvasNodeCanResyncTask } from "@/lib/canvas/canvas-task-state";
 import type { CanvasImageEmotionPayload } from "@/components/canvas/canvas-node-emotion-panel";
-import { CanvasEmotionWorkspace } from "@/components/canvas/canvas-emotion-workspace";
 import { removeCanvasDrawing } from "@/lib/canvas/canvas-drawing-storage";
 import { useCanvasConnectionController } from "./use-canvas-connection-controller";
 import { useCanvasOperationHistory } from "./use-canvas-operation-history";
@@ -233,6 +232,12 @@ import { copyImageToSystemClipboard } from "./canvas-clipboard";
 const CanvasPrevisWorkbench = lazy(() => import("@/components/canvas/previs/canvas-previs-workbench").then((module) => ({ default: module.CanvasPrevisWorkbench })));
 const CanvasCutEditor = lazy(() => import("./canvas-cut-editor"));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
+const CanvasProjectMediaDialogs = preloadableLazy(async () => ({ default: (await import("./canvas-project-media-dialogs")).CanvasProjectMediaDialogs }), { retryLabel: "图片工具" });
+const CanvasProjectStatusDialogs = preloadableLazy(async () => ({ default: (await import("./canvas-project-status-dialogs")).CanvasProjectStatusDialogs }), { retryLabel: "画布对话框" });
+const AiArtCritiqueModal = preloadableLazy(async () => ({ default: (await import("@/components/canvas/art-critique/ai-art-critique-modal")).AiArtCritiqueModal }), { retryLabel: "艺术点评" });
+const CanvasImageCollageDialog = preloadableLazy(async () => ({ default: (await import("./canvas-image-collage-dialog")).CanvasImageCollageDialog }), { retryLabel: "图片拼贴" });
+const CanvasVideoSegmentDialog = preloadableLazy(async () => ({ default: (await import("@/components/canvas/canvas-video-segment-dialog")).CanvasVideoSegmentDialog }), { retryLabel: "视频分段" });
+const CanvasEmotionWorkspace = preloadableLazy(async () => ({ default: (await import("@/components/canvas/canvas-emotion-workspace")).CanvasEmotionWorkspace }), { retryLabel: "情绪面板" });
 
 const CanvasTextEditorModal = lazy(() => import("@/components/canvas/canvas-text-editor-modal").then((module) => ({ default: module.CanvasTextEditorModal })));
 
@@ -255,6 +260,14 @@ function visibleGenerationBatch(node: CanvasNodeData) {
     return batches.at(-1);
 }
 
+function DialogsOnFirstOpen({ open, children }: { open: boolean; children: ReactNode }) {
+    const [opened, setOpened] = useState(open);
+    useEffect(() => {
+        if (open) setOpened(true);
+    }, [open]);
+    return open || opened ? <Suspense fallback={null}>{children}</Suspense> : null;
+}
+
 export default function CanvasPage() {
     const { id } = useParams<{ id: string }>();
     useCanvasThemeScope();
@@ -262,7 +275,13 @@ export default function CanvasPage() {
 
     useEffect(() => {
         setMounted(true);
-    }, []);
+        // 编辑器已在内存时不会经过路由占位页。先让首屏缩略图进入共享队列，再挂载各面板。
+        if (!id) return;
+        const signal = canvasOpeningSignal(id);
+        const cached = useCanvasStore.getState().openProject(id);
+        if (cached) warmCanvasImages(cached, signal);
+        return () => releaseCanvasOpening(id);
+    }, [id]);
 
     if (!mounted) return <CanvasRefreshShell />;
 
@@ -536,6 +555,32 @@ function CanvasViewportPage() {
             cleanupAssetImages,
             cleanupCanvasFiles,
         });
+
+    useEffect(() => {
+        if (!projectLoaded) return;
+        const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+        if (connection?.saveData || connection?.effectiveType === "slow-2g" || connection?.effectiveType === "2g") return;
+        const signal = canvasOpeningSignal(projectId);
+        // 远端画布可能在编辑器挂载后才就绪，复用首屏节点的下载与解码任务。
+        void warmCanvasImages({ nodes: nodesRef.current, viewport: viewportRef.current }, signal).then(() => {
+            preloadWhenIdle(
+                [
+                    CanvasProjectMediaDialogs.preload,
+                    CanvasProjectStatusDialogs.preload,
+                    AiArtCritiqueModal.preload,
+                    CanvasEmotionWorkspace.preload,
+                    CanvasVideoSegmentDialog.preload,
+                    CanvasImageCollageDialog.preload,
+                    AIMessageMarkdown.preload,
+                    VideoPlayer.preload,
+                    () => import("@/lib/canvas/previs/previs-templates"),
+                    PrevisMiniViewport.preload,
+                    ModelLogo.preload,
+                ],
+                signal,
+            );
+        });
+    }, [projectId, projectLoaded]);
 
     const openAgent = useCallback(() => {
         if (workspaceTeamId) {
@@ -3662,17 +3707,19 @@ function CanvasViewportPage() {
                             ) : null}
 
                             {emotionNode?.metadata?.content && !isCanvasNodeMoving ? (
-                                <CanvasEmotionWorkspace
-                                    node={emotionNode}
-                                    viewport={viewport}
-                                    containerRef={containerRef}
-                                    dragOffset={dragPreview?.nodeIds.has(emotionNode.id) ? { x: dragPreview.x, y: dragPreview.y } : null}
-                                    isDragging={isNodeDragging && Boolean(dragPreview?.nodeIds.has(emotionNode.id))}
-                                    onClose={() => setEmotionNodeId(null)}
-                                    onConfirm={(payload: CanvasImageEmotionPayload) => {
-                                        void generateEmotionNode(emotionNode, payload);
-                                    }}
-                                />
+                                <Suspense fallback={null}>
+                                    <CanvasEmotionWorkspace
+                                        node={emotionNode}
+                                        viewport={viewport}
+                                        containerRef={containerRef}
+                                        dragOffset={dragPreview?.nodeIds.has(emotionNode.id) ? { x: dragPreview.x, y: dragPreview.y } : null}
+                                        isDragging={isNodeDragging && Boolean(dragPreview?.nodeIds.has(emotionNode.id))}
+                                        onClose={() => setEmotionNodeId(null)}
+                                        onConfirm={(payload: CanvasImageEmotionPayload) => {
+                                            void generateEmotionNode(emotionNode, payload);
+                                        }}
+                                    />
+                                </Suspense>
                             ) : null}
 
                             {dialogNode &&
@@ -4006,14 +4053,16 @@ function CanvasViewportPage() {
                             {frameNode ? <CanvasVideoFrameDialog node={frameNode} open={Boolean(frameNode)} onClose={closeFrameDialog} onConfirm={(params) => void extractVideoFrames(frameNode, params)} /> : null}
 
                             {segmentNode && segmentDialogMode ? (
-                                <CanvasVideoSegmentDialog
-                                    node={segmentNode}
-                                    open={Boolean(segmentNode && segmentDialogMode)}
-                                    mode={segmentDialogMode}
-                                    config={effectiveConfig}
-                                    onClose={closeSegmentDialog}
-                                    onConfirm={(params) => void handleSegmentConfirm(segmentNode, params)}
-                                />
+                                <Suspense fallback={null}>
+                                    <CanvasVideoSegmentDialog
+                                        node={segmentNode}
+                                        open={Boolean(segmentNode && segmentDialogMode)}
+                                        mode={segmentDialogMode}
+                                        config={effectiveConfig}
+                                        onClose={closeSegmentDialog}
+                                        onConfirm={(params) => void handleSegmentConfirm(segmentNode, params)}
+                                    />
+                                </Suspense>
                             ) : null}
 
                             {videoProcessingNode && videoProcessingDialog?.operation === "enhance" ? (
@@ -4069,7 +4118,11 @@ function CanvasViewportPage() {
                                 </Suspense>
                             ) : null}
 
-                            {collageSources ? <CanvasImageCollageDialog sources={collageSources} onSave={(blob, size) => saveImageCollage(collageSources, blob, size)} onClose={() => setCollageSources(null)} /> : null}
+                            {collageSources ? (
+                                <Suspense fallback={null}>
+                                    <CanvasImageCollageDialog sources={collageSources} onSave={(blob, size) => saveImageCollage(collageSources, blob, size)} onClose={() => setCollageSources(null)} />
+                                </Suspense>
+                            ) : null}
 
                             {drawingNode ? (
                                 <Suspense
@@ -4108,15 +4161,17 @@ function CanvasViewportPage() {
                                 </Suspense>
                             ) : null}
 
-                            <AiArtCritiqueModal
-                                startRequestId={artCritiqueStartRequest && artCritiqueStartRequest.nodeId === artCritiqueNode?.id ? artCritiqueStartRequest.id : undefined}
-                                restartRequested={artCritiqueStartRequest?.nodeId === artCritiqueNode?.id && artCritiqueStartRequest?.restart}
-                                node={artCritiqueNode}
-                                upstreamNodes={artCritiqueInputs}
-                                open={Boolean(artCritiqueNode)}
-                                onClose={() => setArtCritiqueNodeId(null)}
-                                onUpdateState={(nodeId, state) => handleConfigNodeChange(nodeId, { artCritique: state })}
-                            />
+                            <DialogsOnFirstOpen open={Boolean(artCritiqueNode)}>
+                                <AiArtCritiqueModal
+                                    startRequestId={artCritiqueStartRequest && artCritiqueStartRequest.nodeId === artCritiqueNode?.id ? artCritiqueStartRequest.id : undefined}
+                                    restartRequested={artCritiqueStartRequest?.nodeId === artCritiqueNode?.id && artCritiqueStartRequest?.restart}
+                                    node={artCritiqueNode}
+                                    upstreamNodes={artCritiqueInputs}
+                                    open={Boolean(artCritiqueNode)}
+                                    onClose={() => setArtCritiqueNodeId(null)}
+                                    onUpdateState={(nodeId, state) => handleConfigNodeChange(nodeId, { artCritique: state })}
+                                />
+                            </DialogsOnFirstOpen>
 
                             <CanvasPanoramaConfigModal
                                 open={Boolean(panoramaConfigNodeId)}
@@ -4229,54 +4284,58 @@ function CanvasViewportPage() {
                                 onVideoInputModeChange={(storyboardVideoInputMode) => activeScriptNode && handleConfigNodeChange(activeScriptNode.id, { storyboardVideoInputMode })}
                             />
 
-                            <CanvasProjectMediaDialogs
-                                cropNode={cropNode}
-                                annotationNode={annotationNode}
-                                annotationEditNode={annotationEditNodeId ? nodeById.get(annotationEditNodeId) || null : null}
-                                regionEditNode={regionEditNode}
-                                imageEditNode={imageEditNode}
-                                layerDecompositionNode={layerDecompositionNodeId ? nodeById.get(layerDecompositionNodeId) || null : null}
-                                textEditNode={textEditNodeId ? nodeById.get(textEditNodeId) || null : null}
-                                imageEditPreset={imageEditPreset}
-                                upscaleNode={upscaleNode}
-                                onCloseCrop={() => setCropNodeId(null)}
-                                onCloseAnnotation={() => setAnnotationNodeId(null)}
-                                onCloseAnnotationEdit={() => setAnnotationEditNodeId(null)}
-                                onCloseRegionEdit={() => setRegionEditNodeId(null)}
-                                onCloseImageEdit={() => {
-                                    setImageEditNodeId(null);
-                                    setImageEditPreset(null);
-                                }}
-                                onCloseLayerDecomposition={() => setLayerDecompositionNodeId(null)}
-                                onCloseTextEdit={() => setTextEditNodeId(null)}
-                                onCloseUpscale={() => setUpscaleNodeId(null)}
-                                onCrop={(node, crop) => void cropImageNode(node, crop)}
-                                onAnnotate={(node, dataUrl) => void saveAnnotatedImageNode(node, dataUrl)}
-                                onAnnotationEdit={(node, payload) => void editAnnotatedImageNode(node, payload)}
-                                onRegionEdit={(node, payload) => void regionEditImageNode(node, payload)}
-                                onImageOperation={(node, payload) => void editImageNode(node, payload)}
-                                onLayerDecomposition={(node, payload) => void decomposeImageLayers(node, payload)}
-                                onDetectText={() => {
-                                    const node = textEditNodeId ? nodeById.get(textEditNodeId) : null;
-                                    return node ? detectImageText(node) : Promise.reject(new Error("图片节点已不存在"));
-                                }}
-                                onTextEdit={(node, payload) => void editTextImageNode(node, payload)}
-                                onUpscale={(node, params) => void upscaleImageNode(node, params)}
-                                config={effectiveConfig}
-                            />
+                            <DialogsOnFirstOpen open={Boolean(cropNode || annotationNode || annotationEditNodeId || regionEditNode || imageEditNode || layerDecompositionNodeId || textEditNodeId || upscaleNode)}>
+                                <CanvasProjectMediaDialogs
+                                    cropNode={cropNode}
+                                    annotationNode={annotationNode}
+                                    annotationEditNode={annotationEditNodeId ? nodeById.get(annotationEditNodeId) || null : null}
+                                    regionEditNode={regionEditNode}
+                                    imageEditNode={imageEditNode}
+                                    layerDecompositionNode={layerDecompositionNodeId ? nodeById.get(layerDecompositionNodeId) || null : null}
+                                    textEditNode={textEditNodeId ? nodeById.get(textEditNodeId) || null : null}
+                                    imageEditPreset={imageEditPreset}
+                                    upscaleNode={upscaleNode}
+                                    onCloseCrop={() => setCropNodeId(null)}
+                                    onCloseAnnotation={() => setAnnotationNodeId(null)}
+                                    onCloseAnnotationEdit={() => setAnnotationEditNodeId(null)}
+                                    onCloseRegionEdit={() => setRegionEditNodeId(null)}
+                                    onCloseImageEdit={() => {
+                                        setImageEditNodeId(null);
+                                        setImageEditPreset(null);
+                                    }}
+                                    onCloseLayerDecomposition={() => setLayerDecompositionNodeId(null)}
+                                    onCloseTextEdit={() => setTextEditNodeId(null)}
+                                    onCloseUpscale={() => setUpscaleNodeId(null)}
+                                    onCrop={(node, crop) => void cropImageNode(node, crop)}
+                                    onAnnotate={(node, dataUrl) => void saveAnnotatedImageNode(node, dataUrl)}
+                                    onAnnotationEdit={(node, payload) => void editAnnotatedImageNode(node, payload)}
+                                    onRegionEdit={(node, payload) => void regionEditImageNode(node, payload)}
+                                    onImageOperation={(node, payload) => void editImageNode(node, payload)}
+                                    onLayerDecomposition={(node, payload) => void decomposeImageLayers(node, payload)}
+                                    onDetectText={() => {
+                                        const node = textEditNodeId ? nodeById.get(textEditNodeId) : null;
+                                        return node ? detectImageText(node) : Promise.reject(new Error("图片节点已不存在"));
+                                    }}
+                                    onTextEdit={(node, payload) => void editTextImageNode(node, payload)}
+                                    onUpscale={(node, params) => void upscaleImageNode(node, params)}
+                                    config={effectiveConfig}
+                                />
+                            </DialogsOnFirstOpen>
 
-                            <CanvasProjectStatusDialogs
-                                task={taskDetail}
-                                onCloseTask={closeTaskDetails}
-                                onCancelTask={cancelCanvasTask}
-                                superResolveNode={superResolveNode}
-                                onCloseSuperResolve={() => setSuperResolveNodeId(null)}
-                                previewNode={previewNode}
-                                onClosePreview={() => setPreviewNodeId(null)}
-                                clearConfirmOpen={clearConfirmOpen}
-                                onCancelClear={() => setClearConfirmOpen(false)}
-                                onConfirmClear={clearCanvas}
-                            />
+                            <DialogsOnFirstOpen open={Boolean(taskDetail || superResolveNode || previewNode || clearConfirmOpen)}>
+                                <CanvasProjectStatusDialogs
+                                    task={taskDetail}
+                                    onCloseTask={closeTaskDetails}
+                                    onCancelTask={cancelCanvasTask}
+                                    superResolveNode={superResolveNode}
+                                    onCloseSuperResolve={() => setSuperResolveNodeId(null)}
+                                    previewNode={previewNode}
+                                    onClosePreview={() => setPreviewNodeId(null)}
+                                    clearConfirmOpen={clearConfirmOpen}
+                                    onCancelClear={() => setClearConfirmOpen(false)}
+                                    onConfirmClear={clearCanvas}
+                                />
+                            </DialogsOnFirstOpen>
 
                             <BatchGenerationSettingsDialog open={batchGenDialogOpen} config={batchGenDialogConfig} rowCount={batchGenDialogRowCount} concurrency={batchGenDialogConcurrency} onClose={closeBatchGenDialog} onConfirm={confirmBatchGenDialog} />
 

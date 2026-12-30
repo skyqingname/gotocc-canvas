@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AudioLines, FileText, Image as ImageIcon, LoaderCircle, Video } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown";
+import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown-lazy";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import type { CanvasAssetKind } from "@/lib/canvas/canvas-asset-catalog";
 import { isResourceUrl } from "@/services/api/resources";

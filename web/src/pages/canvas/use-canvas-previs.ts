@@ -7,15 +7,14 @@ import { imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-tas
 import { fitImageNodeSize, fitNodeSize, preserveImageNodeSize } from "@/lib/canvas/canvas-node-size";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { resolvePrevisShotCameraMove } from "@/lib/canvas/previs/previs-camera-techniques";
+import { mergePrevisOutputPreview, upsertPrevisSceneById } from "@/lib/canvas/previs/previs-session";
 import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { createPrevisSceneFromTemplate, type PrevisTemplateId } from "@/lib/canvas/previs/previs-templates";
+import type { PrevisTemplateId } from "@/lib/canvas/previs/previs-templates";
 import type { DramaPrevisRequest } from "@/lib/canvas/drama-previs";
 import { dramaCastAssetCategory, dramaSegmentPrompt } from "@/lib/canvas/drama-canvas-projection";
 import { ensureDramaCanvasAssets } from "@/services/drama-canvas";
 import { resourceFileUrl } from "@/services/api/resources";
-import { mergePrevisOutputPreview, upsertPrevisSceneById } from "@/lib/canvas/previs/previs-session";
-import { PREVIS_DEFAULT_WORLD } from "@/lib/canvas/previs/previs-world";
 import { uploadImage } from "@/services/image-storage";
 import { uploadMediaFile } from "@/services/file-storage";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
@@ -84,12 +83,25 @@ export function useCanvasPrevis({
         };
     }, [projectId]);
 
+    const loadShotModules = useCallback(async () => {
+        const scope = getActiveUserScope();
+        try {
+            const modules = await Promise.all([import("@/lib/canvas/previs/previs-templates"), import("@/lib/canvas/previs/previs-world")]);
+            if (projectIdRef.current === projectId && getActiveUserScope() === scope) return modules;
+        } catch {
+            if (projectIdRef.current === projectId && getActiveUserScope() === scope) message.error("预演资源加载失败，请重试");
+        }
+    }, [message, projectId]);
+
     /**
      * 新建镜头。画布入口一律传 "empty"：直接得到空白场景，不弹模板选择，也不塞默认演员。
      * 新场景默认开启世界环境（天空、太阳、地面），打开即是可拍的外景空地。
      */
     const createPrevisShot = useCallback(
-        (templateId: PrevisTemplateId, position?: Position) => {
+        async (templateId: PrevisTemplateId, position?: Position) => {
+            const modules = await loadShotModules();
+            if (!modules) return;
+            const [{ createPrevisSceneFromTemplate }, { PREVIS_DEFAULT_WORLD }] = modules;
             const shots = nodesRef.current.filter((node) => node.metadata?.workflowKind === "shot");
             const shotIndex = Math.max(0, ...shots.map((node) => node.metadata?.shotIndex || 0)) + 1;
             let scene = createPrevisSceneFromTemplate(templateId, translate("canvasPage.previs.shot", { index: shotIndex }));
@@ -117,11 +129,11 @@ export function useCanvasPrevis({
             updateProject(projectId, { previsScenes: upsertPrevisSceneById(currentPrevisScenes(projectId, previsScenes), scene) });
             message.success(translate("canvasPage.previs.created"));
         },
-        [previsScenes, getCanvasCenter, message, nodesRef, projectId, setNodes, setSelectedConnectionId, setSelectedNodeIds, updateProject],
+        [previsScenes, getCanvasCenter, loadShotModules, message, nodesRef, projectId, setNodes, setSelectedConnectionId, setSelectedNodeIds, updateProject],
     );
 
     const openPrevisWorkbench = useCallback(
-        (nodeId: string) => {
+        async (nodeId: string) => {
             const node = nodesRef.current.find((item) => item.id === nodeId);
             if (!node || node.metadata?.workflowKind !== "shot") return;
             if (shouldUpgradePrevisNodeSize(node)) {
@@ -131,6 +143,9 @@ export function useCanvasPrevis({
             }
             let scene = currentPrevisScenes(projectId, previsScenes).find((item) => item.id === node.metadata?.previsSceneId);
             if (!scene) {
+                const modules = await loadShotModules();
+                if (!modules || !nodesRef.current.some((item) => item.id === nodeId && item.metadata?.previsSceneId === node.metadata?.previsSceneId)) return;
+                const [{ createPrevisSceneFromTemplate }] = modules;
                 // 孤儿节点修复路径：节点存在但场景丢了。这不是「新建」，不弹模板选择，
                 // 用空场景兜底 —— 绝不在用户没选过的情况下塞演员进去。
                 scene = createPrevisSceneFromTemplate("empty", node.metadata?.workflowTitle || node.title || translate("canvasPage.previs.defaultScene"));
@@ -143,7 +158,7 @@ export function useCanvasPrevis({
             }
             setPrevisNodeId(nodeId);
         },
-        [previsScenes, nodesRef, projectId, setPrevisNodeId, setNodes, updateProject],
+        [previsScenes, loadShotModules, nodesRef, projectId, setPrevisNodeId, setNodes, updateProject],
     );
 
     /** 每次保存都基于 store 中最新 previsScenes upsert，避免旧闭包数组覆盖并发保存。 */

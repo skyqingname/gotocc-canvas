@@ -55,7 +55,6 @@ import { IMAGE_PROMPT_REVERSE } from "@/lib/prompts";
 import { createPortraitTextureNode, createNineGridNode } from "@/lib/canvas/canvas-image-source";
 import { captureVideoFrames } from "@/lib/canvas/canvas-video-frame";
 import { buildVideoFrameNodes } from "@/lib/canvas/canvas-video-frame-nodes";
-import { extractVideoAudio, trimVideoSegment } from "@/lib/canvas/canvas-video-segment";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { defaultImageParamsForModel, modelCompatibilityError } from "@/lib/model-selection";
@@ -463,6 +462,7 @@ export function useCanvasMediaTools({
         async (node: CanvasNodeData, params: CanvasVideoSegmentParams) => {
             const progress = startUploadStatus(translate("canvasPage.mediaTools.extractAudioTitle"), translate("canvasPage.mediaTools.loadingFfmpeg"), 4);
             try {
+                const { extractVideoAudio } = await import("@/lib/canvas/canvas-video-segment");
                 const mp3 = await extractVideoAudio({ url: node.metadata?.content, storageKey: node.metadata?.storageKey }, { startMs: params.startMs, endMs: params.endMs }, node.metadata?.durationMs, (status) => {
                     progress.update(
                         status.phase === "loading" ? translate("canvasPage.mediaTools.loadingFfmpeg") : status.phase === "reading" ? translate("canvasPage.mediaTools.readingVideo") : translate("canvasPage.mediaTools.extractingAudio"),
@@ -526,6 +526,7 @@ export function useCanvasMediaTools({
             }
             const progress = startUploadStatus(translate("canvasPage.mediaTools.clipVideoTitle"), translate("canvasPage.mediaTools.loadingFfmpeg"), segments.length * 4);
             try {
+                const { trimVideoSegment } = await import("@/lib/canvas/canvas-video-segment");
                 const prepared: Array<{ segmentNode: CanvasNodeData; targetNode?: CanvasNodeData }> = [];
                 const failedSegments: string[] = [];
                 const spec = NODE_DEFAULT_SIZE[CanvasNodeType.Video];

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { Check, ChevronDown, ChevronLeft, Coins } from "lucide-react";
+import { preloadableLazy } from "@/lib/preloadable-lazy";
+import { Check, ChevronDown, ChevronLeft, Coins, Cpu } from "lucide-react";
 import { Popover } from "antd";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 
@@ -14,10 +15,13 @@ import { modelDisplayName, modelIcon, modelOptionName, resolveModelChannel, sele
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useModelCatalogStore } from "@/stores/use-model-catalog-store";
-import { ModelLogo } from "@/components/model-logo";
 import { ModelTags } from "@/components/model-tags";
 import { referenceCapabilityTag } from "@/lib/model-tags";
 import { quoteModel, type LogicalModelQuote, type PublicChannelModelAvailability, type PublicChannelModelAvailabilityRun } from "@/services/api/logical-models";
+
+export const ModelLogo = preloadableLazy(async () => ({ default: (await import("@/components/model-logo")).ModelLogo }), {
+    fallback: ({ size }) => <Cpu className="shrink-0 text-foreground/45" size={size} aria-hidden />,
+});
 
 type ModelPickerProps = {
     config: AiConfig;

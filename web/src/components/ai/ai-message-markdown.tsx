@@ -4,7 +4,7 @@ import { AiMessageCodeBlock } from "./ai-message-code-block";
 
 import "streamdown/styles.css";
 
-type AIMessageMarkdownProps = {
+export type AIMessageMarkdownProps = {
     children: string;
     isStreaming?: boolean;
     streamingAnimation?: "word" | "char" | "none";
