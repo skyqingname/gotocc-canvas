@@ -1,5 +1,5 @@
-import { Button } from "antd";
-import { Component, type ReactNode } from "react";
+import { App, Button } from "antd";
+import { Component, useEffect, useId, type ReactNode } from "react";
 
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import { reloadAfterChunkFailure } from "@/lib/chunk-recovery";
@@ -20,25 +20,45 @@ export function PageResourceErrorState({ error, onRetry }: { error: PageResource
     );
 }
 
-export class PageResourceBoundary extends Component<{ children: ReactNode; onRetry: () => void }, { failure: { error: unknown } | null }> {
+// 浮层没有可用的行内布局，重试入口需要出现在画布和工具栏之上。
+function OverlayResourceError({ label, onRetry }: { label: string; onRetry: () => void }) {
+    const { message } = App.useApp();
+    const key = useId();
+    useEffect(() => {
+        void message.error({
+            key,
+            duration: 0,
+            content: (
+                <>
+                    {label}加载失败
+                    <Button type="link" size="small" onClick={onRetry}>
+                        重试
+                    </Button>
+                </>
+            ),
+        });
+        return () => message.destroy(key);
+    }, [key, label, message, onRetry]);
+    return null;
+}
+
+export class PageResourceBoundary extends Component<{ children: ReactNode; onRetry: () => void; retryLabel?: string }, { failure: { error: unknown } | null }> {
     state: { failure: { error: unknown } | null } = { failure: null };
 
     static getDerivedStateFromError(error: unknown) {
         return { failure: { error } };
     }
 
+    retry = () => {
+        this.props.onRetry();
+        this.setState({ failure: null });
+    };
+
     render() {
         const { failure } = this.state;
         if (!failure) return this.props.children;
         if (!(failure.error instanceof PageResourceError)) throw failure.error;
-        return (
-            <PageResourceErrorState
-                error={failure.error}
-                onRetry={() => {
-                    this.props.onRetry();
-                    this.setState({ failure: null });
-                }}
-            />
-        );
+        if (this.props.retryLabel) return <OverlayResourceError label={this.props.retryLabel} onRetry={this.retry} />;
+        return <PageResourceErrorState error={failure.error} onRetry={this.retry} />;
     }
 }

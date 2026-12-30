@@ -8,7 +8,7 @@ import { prioritizeModuleLoad, withModuleLoadPriority, type ModuleLoadPriority }
 
 export type PreloadableComponent<P extends object> = ComponentType<P> & { preload: () => Promise<unknown>; isLoaded: () => boolean };
 
-export function preloadableLazy<P extends object>(factory: () => Promise<{ default: ComponentType<P> }>, options?: { canvasEditor?: boolean; fallback?: ComponentType<P> }): PreloadableComponent<P> {
+export function preloadableLazy<P extends object>(factory: () => Promise<{ default: ComponentType<P> }>, options?: { canvasEditor?: boolean; fallback?: ComponentType<P>; retryLabel?: string }): PreloadableComponent<P> {
     let loaded: ComponentType<P> | undefined;
     let pending: { priority: ModuleLoadPriority; promise: Promise<{ default: ComponentType<P> }> } | undefined;
     const load = (foreground: boolean) => {
@@ -32,7 +32,7 @@ export function preloadableLazy<P extends object>(factory: () => Promise<{ defau
     };
     // 图标、富文本等可选增强在失败时保留原内容，下次挂载可重新加载。
     function OptionalEntry(props: P) {
-        const [Component, setComponent] = useState(() => loaded ?? options!.fallback!);
+        const [Component, setComponent] = useState(() => loaded ?? options?.fallback);
         useEffect(() => {
             if (Component === loaded) return;
             void load(true).then(
@@ -40,7 +40,7 @@ export function preloadableLazy<P extends object>(factory: () => Promise<{ defau
                 () => undefined,
             );
         }, [Component]);
-        return createElement(Component, props);
+        return Component ? createElement(Component, props) : null;
     }
     let LazyComponent = lazy(() => load(true));
     const retry = () => {
@@ -52,7 +52,7 @@ export function preloadableLazy<P extends object>(factory: () => Promise<{ defau
         return createElement(loaded ?? LazyComponent, props);
     }
     function PreloadableEntry(props: P) {
-        return createElement(PageResourceBoundary, { onRetry: retry, children: createElement(LoadPage, props) });
+        return createElement(PageResourceBoundary, { onRetry: retry, retryLabel: options?.retryLabel, children: createElement(LoadPage, props) });
     }
     return Object.assign(options?.fallback ? OptionalEntry : PreloadableEntry, { preload: () => load(false), isLoaded: () => Boolean(loaded) });
 }

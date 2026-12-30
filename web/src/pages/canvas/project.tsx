@@ -232,12 +232,12 @@ import { copyImageToSystemClipboard } from "./canvas-clipboard";
 const CanvasPrevisWorkbench = lazy(() => import("@/components/canvas/previs/canvas-previs-workbench").then((module) => ({ default: module.CanvasPrevisWorkbench })));
 const CanvasCutEditor = lazy(() => import("./canvas-cut-editor"));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
-const CanvasProjectMediaDialogs = preloadableLazy(async () => ({ default: (await import("./canvas-project-media-dialogs")).CanvasProjectMediaDialogs }));
-const CanvasProjectStatusDialogs = preloadableLazy(async () => ({ default: (await import("./canvas-project-status-dialogs")).CanvasProjectStatusDialogs }));
-const AiArtCritiqueModal = preloadableLazy(async () => ({ default: (await import("@/components/canvas/art-critique/ai-art-critique-modal")).AiArtCritiqueModal }));
-const CanvasImageCollageDialog = preloadableLazy(async () => ({ default: (await import("./canvas-image-collage-dialog")).CanvasImageCollageDialog }));
-const CanvasVideoSegmentDialog = preloadableLazy(async () => ({ default: (await import("@/components/canvas/canvas-video-segment-dialog")).CanvasVideoSegmentDialog }));
-const CanvasEmotionWorkspace = preloadableLazy(async () => ({ default: (await import("@/components/canvas/canvas-emotion-workspace")).CanvasEmotionWorkspace }));
+const CanvasProjectMediaDialogs = preloadableLazy(async () => ({ default: (await import("./canvas-project-media-dialogs")).CanvasProjectMediaDialogs }), { retryLabel: "图片工具" });
+const CanvasProjectStatusDialogs = preloadableLazy(async () => ({ default: (await import("./canvas-project-status-dialogs")).CanvasProjectStatusDialogs }), { retryLabel: "画布对话框" });
+const AiArtCritiqueModal = preloadableLazy(async () => ({ default: (await import("@/components/canvas/art-critique/ai-art-critique-modal")).AiArtCritiqueModal }), { retryLabel: "艺术点评" });
+const CanvasImageCollageDialog = preloadableLazy(async () => ({ default: (await import("./canvas-image-collage-dialog")).CanvasImageCollageDialog }), { retryLabel: "图片拼贴" });
+const CanvasVideoSegmentDialog = preloadableLazy(async () => ({ default: (await import("@/components/canvas/canvas-video-segment-dialog")).CanvasVideoSegmentDialog }), { retryLabel: "视频分段" });
+const CanvasEmotionWorkspace = preloadableLazy(async () => ({ default: (await import("@/components/canvas/canvas-emotion-workspace")).CanvasEmotionWorkspace }), { retryLabel: "情绪面板" });
 
 const CanvasTextEditorModal = lazy(() => import("@/components/canvas/canvas-text-editor-modal").then((module) => ({ default: module.CanvasTextEditorModal })));
 

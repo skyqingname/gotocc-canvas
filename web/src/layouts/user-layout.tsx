@@ -21,7 +21,7 @@ import "@/styles/workspace-menus.css";
 
 const workspaceTheme = getWorkspaceAntThemeConfig();
 // 面板关闭时让当前页面先加载。下载途中打开助手，直接提升同一批请求的优先级。
-const GlobalAgentPanel = preloadableLazy(async () => {
+const loadGlobalAgentPanel = async () => {
     const priority = { foreground: useGlobalAgentStore.getState().open };
     const unsubscribe = useGlobalAgentStore.subscribe(({ open }) => {
         if (open && !priority.foreground) prioritizeModuleLoad(priority);
@@ -32,7 +32,8 @@ const GlobalAgentPanel = preloadableLazy(async () => {
     } finally {
         unsubscribe();
     }
-});
+};
+const GlobalAgentPanel = preloadableLazy(loadGlobalAgentPanel, { retryLabel: "助手" });
 
 export default function UserLayout({ children }: { children: ReactNode }) {
     const { pathname, search, state: routeState } = useLocation();
