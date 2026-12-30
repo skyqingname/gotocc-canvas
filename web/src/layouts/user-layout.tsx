@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { ConfigProvider } from "antd";
 
@@ -6,6 +6,7 @@ import { AppWorkspaceShell } from "@/components/layout/app-top-nav";
 import { useAgentPanelDock } from "@/components/canvas/use-agent-panel-dock";
 import { cn } from "@/lib/utils";
 import { prioritizeModuleLoad, withModuleLoadPriority } from "@/lib/module-preload";
+import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
 import { getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { workspaceAgentPage } from "@/lib/agent-page-context";
@@ -20,7 +21,7 @@ import "@/styles/workspace-menus.css";
 
 const workspaceTheme = getWorkspaceAntThemeConfig();
 // 面板关闭时让当前页面先加载。下载途中打开助手，直接提升同一批请求的优先级。
-const GlobalAgentPanel = lazy(async () => {
+const GlobalAgentPanel = preloadableLazy(async () => {
     const priority = { foreground: useGlobalAgentStore.getState().open };
     const unsubscribe = useGlobalAgentStore.subscribe(({ open }) => {
         if (open && !priority.foreground) prioritizeModuleLoad(priority);
