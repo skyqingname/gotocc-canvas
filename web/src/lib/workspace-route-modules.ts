@@ -5,7 +5,7 @@ import { preloadableLazy } from "@/lib/preloadable-lazy";
 export const workspaceRoutePages = {
     assets: preloadableLazy(() => import("@/pages/assets")),
     canvas: preloadableLazy(() => import("@/pages/canvas")),
-    canvasProject: preloadableLazy(() => import("@/pages/canvas/project")),
+    canvasProject: preloadableLazy(() => import("@/pages/canvas/project"), { canvasEditor: true }),
     create: preloadableLazy(() => import("@/pages/create")),
     ecommerce: preloadableLazy(() => import("@/pages/ecommerce")),
     imageWorkbench: preloadableLazy(() => import("@/pages/workbench/image-workbench-route")),
@@ -50,8 +50,11 @@ export function preloadWorkspaceRoute(pathnameOrSlug: string) {
     // 根路径就是创作页，预加载时仍映射到其内部模块名。
     const segments = pathnameOrSlug.split(/[?#]/, 1)[0].split("/").filter(Boolean);
     const slug = segments[0] || "create";
-    // 具体画布项目由 /canvas/:id 自己加载；不要在认证恢复阶段额外预加载画布列表。
-    if (slug === "canvas" && segments.length > 1) return;
+    // 直达已有画布时，编辑器代码与工作区外框并行加载。导航预取本身不读取画布。
+    if (slug === "canvas" && segments.length > 1) {
+        if (segments.length === 2) warm("canvasProject");
+        return;
+    }
     if (slug === "projects" && segments.length > 1) {
         warm(segments[1] === "new" ? "projectCreate" : "projectDetail");
         return;

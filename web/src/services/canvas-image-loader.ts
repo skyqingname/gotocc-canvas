@@ -13,7 +13,7 @@ let preparedPixels = 0;
 let preparationScope = "";
 
 /** Share work across nodes and LOD remounts without letting one consumer cancel the others. */
-export function prepareCanvasImage(src: string, signal: AbortSignal, timeoutMs = IMAGE_PREPARATION_TIMEOUT_MS): Promise<HTMLImageElement> {
+export function prepareCanvasImage(src: string, signal: AbortSignal, timeoutMs = IMAGE_PREPARATION_TIMEOUT_MS, fetchPriority: "auto" | "high" = "auto"): Promise<HTMLImageElement> {
     if (signal.aborted) return Promise.reject(abortError());
     const scope = getActiveUserScope();
     if (scope !== preparationScope) {
@@ -38,7 +38,7 @@ export function prepareCanvasImage(src: string, signal: AbortSignal, timeoutMs =
     let pending = preparations.get(src);
     if (!pending) {
         const controller = new AbortController();
-        const entry: SharedPreparation = { controller, consumers: 0, promise: enqueueCanvasImage(src, controller.signal, timeoutMs) };
+        const entry: SharedPreparation = { controller, consumers: 0, promise: enqueueCanvasImage(src, controller.signal, timeoutMs, fetchPriority) };
         entry.promise = entry.promise
             .then((image) => {
                 if (controller.signal.aborted || scope !== getActiveUserScope() || preparations.get(src) !== entry) throw abortError();
@@ -94,6 +94,7 @@ export function prepareCanvasImage(src: string, signal: AbortSignal, timeoutMs =
 
 type ImagePreparationJob = {
     src: string;
+    fetchPriority: "auto" | "high";
     signal: AbortSignal;
     resolve: (image: HTMLImageElement) => void;
     reject: (error: unknown) => void;
@@ -130,10 +131,10 @@ export function isCanvasImageActive(src: string) {
 }
 
 /** Load and decode one image under a shared concurrency budget. Queued work is cancellable. */
-function enqueueCanvasImage(src: string, signal: AbortSignal, timeoutMs: number): Promise<HTMLImageElement> {
+function enqueueCanvasImage(src: string, signal: AbortSignal, timeoutMs: number, fetchPriority: "auto" | "high"): Promise<HTMLImageElement> {
     if (signal.aborted) return Promise.reject(abortError());
     return new Promise((resolve, reject) => {
-        const job: ImagePreparationJob = { src, signal, resolve, reject, started: false, settled: false, timeoutMs, onAbort: () => {} };
+        const job: ImagePreparationJob = { src, fetchPriority, signal, resolve, reject, started: false, settled: false, timeoutMs, onAbort: () => {} };
         job.onAbort = () => {
             if (job.settled) return;
             if (!job.started) {
@@ -172,6 +173,7 @@ function pump() {
 
         const image = new Image();
         job.image = image;
+        image.fetchPriority = job.fetchPriority;
         image.decoding = "async";
         image.onload = () => {
             if (job.settled || job.signal.aborted) return;

@@ -175,6 +175,7 @@ import { bringCanvasNodeToFront, type CanvasNodeStackOrder } from "@/lib/canvas/
 import { AiArtCritiqueModal } from "@/components/canvas/art-critique/ai-art-critique-modal";
 import { CanvasNodeGraphContext, type CanvasNodeGraphContextValue } from "@/components/canvas/canvas-node-graph-context";
 import { CanvasRefreshShell } from "./canvas-refresh-shell";
+import { warmCanvasImages } from "./preload-canvas-project";
 import { canvasNodeCanResyncTask } from "@/lib/canvas/canvas-task-state";
 import type { CanvasImageEmotionPayload } from "@/components/canvas/canvas-node-emotion-panel";
 import { CanvasEmotionWorkspace } from "@/components/canvas/canvas-emotion-workspace";
@@ -262,7 +263,13 @@ export default function CanvasPage() {
 
     useEffect(() => {
         setMounted(true);
-    }, []);
+        // 编辑器已在内存时不会经过路由占位页。先让首屏缩略图进入共享队列，再挂载各面板。
+        const cached = id && useCanvasStore.getState().openProject(id);
+        if (!cached) return;
+        const controller = new AbortController();
+        warmCanvasImages(cached, controller.signal);
+        return () => controller.abort();
+    }, [id]);
 
     if (!mounted) return <CanvasRefreshShell />;
 

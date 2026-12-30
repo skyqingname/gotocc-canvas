@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from "react";
 
 import { getResourceAccess, resolveResourceAccessURL, resourceIdFromStorageKey, type ResourceAccessVariant } from "@/services/api/resources";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { resolveImageUrl } from "@/services/image-storage";
 import { prepareCanvasImage } from "@/services/canvas-image-loader";
+
+// 切换页面时可以释放列表中未完成的远程图片任务，已经显示的封面保持原样。
+export const ResourceImageLoadingPausedContext = createContext(false);
 
 type CachedResourceImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> & {
     storageKey?: string;
@@ -22,6 +25,7 @@ type CachedResourceImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src">
 export function CachedResourceImage({ storageKey, src = "", fallback = null, loadingFallback = fallback, eager = false, variant = "original", onError, ...props }: CachedResourceImageProps) {
     const resourceId = resourceIdFromStorageKey(storageKey);
     const remoteResource = Boolean(resourceId);
+    const paused = useContext(ResourceImageLoadingPausedContext) && remoteResource;
     const localImageResource = Boolean(storageKey && storageKey.startsWith("image:"));
     const scope = getActiveUserScope();
     const identity = `${scope}:${resourceId || storageKey || src}`;
@@ -57,7 +61,7 @@ export function CachedResourceImage({ storageKey, src = "", fallback = null, loa
     }, [eager, remoteResource]);
 
     useEffect(() => {
-        if (remoteResource && !nearViewport) return;
+        if (paused || (remoteResource && !nearViewport)) return;
         const controller = new AbortController();
         let cancelled = false;
         const isCurrent = () => !cancelled && !controller.signal.aborted && getActiveUserScope() === scope;
@@ -68,6 +72,7 @@ export function CachedResourceImage({ storageKey, src = "", fallback = null, loa
                     const access = await getResourceAccess(storageKey, "display", variant);
                     candidate = resolveResourceAccessURL(access.url);
                 } catch (error) {
+                    if (!isCurrent()) return;
                     if (variant !== "thumbnail") throw error;
                     const access = await getResourceAccess(storageKey, "display", "original");
                     candidate = resolveResourceAccessURL(access.url);
@@ -75,15 +80,18 @@ export function CachedResourceImage({ storageKey, src = "", fallback = null, loa
             } else if (localImageResource && storageKey) {
                 candidate = (await resolveImageUrl(storageKey, src)) || src;
             }
+            if (!isCurrent()) return;
             if (!candidate) throw new Error("图片地址为空");
             try {
                 await prepareCanvasImage(candidate, controller.signal);
             } catch (error) {
+                if (!isCurrent()) return;
                 if (!remoteResource || variant !== "thumbnail") {
                     if (candidate !== src && src) await prepareCanvasImage(src, controller.signal);
                     else throw error;
                 } else {
                     const access = await getResourceAccess(storageKey, "display", "original");
+                    if (!isCurrent()) return;
                     const originalURL = resolveResourceAccessURL(access.url);
                     if (!originalURL || originalURL === candidate) throw error;
                     await prepareCanvasImage(originalURL, controller.signal);
@@ -102,7 +110,7 @@ export function CachedResourceImage({ storageKey, src = "", fallback = null, loa
             cancelled = true;
             controller.abort();
         };
-    }, [identity, localImageResource, nearViewport, remoteResource, resourceId, scope, src, storageKey, variant]);
+    }, [identity, localImageResource, nearViewport, paused, remoteResource, resourceId, scope, src, storageKey, variant]);
 
     const handleImgError = (e: React.SyntheticEvent<HTMLImageElement, Event>) => {
         if (localImageResource && storageKey && cachedSrc.startsWith("blob:")) {
@@ -110,10 +118,12 @@ export function CachedResourceImage({ storageKey, src = "", fallback = null, loa
                 .then((url) => {
                     if (url && url !== cachedSrc) {
                         const controller = new AbortController();
-                        void prepareCanvasImage(url, controller.signal).then(() => setDisplayed({ identity, src: url })).catch(() => {
-                            setFailedIdentity(identity);
-                            onError?.(e);
-                        });
+                        void prepareCanvasImage(url, controller.signal)
+                            .then(() => setDisplayed({ identity, src: url }))
+                            .catch(() => {
+                                setFailedIdentity(identity);
+                                onError?.(e);
+                            });
                         return;
                     }
                     setFailedIdentity(identity);

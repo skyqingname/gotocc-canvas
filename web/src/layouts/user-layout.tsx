@@ -5,6 +5,7 @@ import { ConfigProvider } from "antd";
 import { AppWorkspaceShell } from "@/components/layout/app-top-nav";
 import { useAgentPanelDock } from "@/components/canvas/use-agent-panel-dock";
 import { cn } from "@/lib/utils";
+import { prioritizeModuleLoad, withModuleLoadPriority } from "@/lib/module-preload";
 import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
 import { getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { workspaceAgentPage } from "@/lib/agent-page-context";
@@ -18,8 +19,19 @@ import "@/styles/workspace-product.css";
 import "@/styles/workspace-menus.css";
 
 const workspaceTheme = getWorkspaceAntThemeConfig();
-// 平台唯一的 Agent 面板按需加载，不拖慢首屏；画布编辑器只发布画布上下文，不再自己渲染面板。
-const GlobalAgentPanel = lazy(() => import("@/components/canvas/canvas-cloud-agent-panel").then((module) => ({ default: module.CanvasCloudAgentPanel })));
+// 面板关闭时让当前页面先加载。下载途中打开助手，直接提升同一批请求的优先级。
+const GlobalAgentPanel = lazy(async () => {
+    const priority = { foreground: useGlobalAgentStore.getState().open };
+    const unsubscribe = useGlobalAgentStore.subscribe(({ open }) => {
+        if (open && !priority.foreground) prioritizeModuleLoad(priority);
+    });
+    try {
+        const module = await withModuleLoadPriority(priority, () => import("@/components/canvas/canvas-cloud-agent-panel"));
+        return { default: module.CanvasCloudAgentPanel };
+    } finally {
+        unsubscribe();
+    }
+});
 
 export default function UserLayout({ children }: { children: ReactNode }) {
     const { pathname, search, state: routeState } = useLocation();

@@ -1,5 +1,15 @@
-const MAX_ACTIVE_PRELOADS = 4;
-const MAX_BACKGROUND_PRELOADS = MAX_ACTIVE_PRELOADS - 1;
+const navigation = globalThis.performance?.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+const protocol = navigation?.nextHopProtocol;
+const multiplexed = protocol === "h2" || protocol === "h3";
+const MAX_ACTIVE_PRELOADS = multiplexed ? 16 : protocol === "http/1.1" ? 6 : 4;
+const MAX_BACKGROUND_PRELOADS = 3;
+function editorPreloadLimit() {
+    if (!multiplexed) return MAX_ACTIVE_PRELOADS;
+    const connection = (globalThis.navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } })?.connection;
+    if (connection?.saveData || connection?.effectiveType === "2g" || connection?.effectiveType === "slow-2g") return MAX_ACTIVE_PRELOADS;
+    // 长往返时延本身也会让浏览器报告 3G，此时采用较小的并发窗口。
+    return connection?.effectiveType === "3g" ? 32 : 48;
+}
 
 export class PageResourceError extends Error {
     constructor(
@@ -13,7 +23,7 @@ export class PageResourceError extends Error {
     }
 }
 
-export type ModuleLoadPriority = { foreground: boolean };
+export type ModuleLoadPriority = { foreground: boolean; canvasEditor?: boolean };
 
 type Download = {
     owners: Set<ModuleLoadPriority>;
@@ -23,6 +33,7 @@ type Download = {
 
 const foreground: ModuleLoadPriority = { foreground: true };
 let currentPriority = foreground;
+const warmedScripts = new Set<string>();
 const requests = new Map<string, Download>();
 const queue: Download[] = [];
 const active = new Set<Download>();
@@ -47,6 +58,7 @@ export function prioritizeModuleLoad(priority: ModuleLoadPriority) {
 export async function warmPreloadResources(urls: string[]) {
     const priority = currentPriority;
     const pending = urls.map((url) => {
+        if (warmedScripts.has(url)) return;
         let download = requests.get(url);
         if (!download) {
             let start!: () => void;
@@ -70,6 +82,8 @@ export async function warmPreloadResources(urls: string[]) {
     });
     drain();
     await Promise.all(pending);
+    // 同一文档内 Vite 会复用已加载的模块。整组成功才记住脚本，样式仍允许移除后重试。
+    for (const url of urls) if (url.endsWith(".js")) warmedScripts.add(url);
 }
 
 function isForeground(download: Download) {
@@ -77,8 +91,12 @@ function isForeground(download: Download) {
 }
 
 function drain() {
-    while (active.size < MAX_ACTIVE_PRELOADS && queue.length) {
-        const next = queue.findIndex(isForeground);
+    // 仅已确认打开的编辑器可以使用额外的并发。悬停、列表预取和助手仍共用原有的后台配额。
+    const limit = editorPreloadLimit();
+    while (active.size < limit && queue.length) {
+        const expanded = active.size >= MAX_ACTIVE_PRELOADS;
+        const next = expanded ? queue.findIndex((download) => [...download.owners].some((owner) => owner.foreground && owner.canvasEditor)) : queue.findIndex(isForeground);
+        if (expanded && next === -1) return;
         if (next === -1 && [...active].filter((download) => !isForeground(download)).length >= MAX_BACKGROUND_PRELOADS) return;
         const [download] = queue.splice(next === -1 ? 0 : next, 1);
         active.add(download);

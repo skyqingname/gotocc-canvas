@@ -15,6 +15,7 @@ import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceNoResultsState, Wo
 import { readZip } from "@/lib/zip";
 import { setMediaBlob } from "@/services/file-storage";
 import { setImageBlob } from "@/services/image-storage";
+import { ResourceImageLoadingPausedContext } from "@/components/cached-resource-image";
 import { CanvasFolderCard } from "@/components/canvas/canvas-folder-card";
 import { CanvasHistoryDrawer } from "@/components/canvas/canvas-history-drawer";
 import type { CanvasExportFile } from "@/types/canvas-export";
@@ -29,13 +30,14 @@ import { hasRemoteUserDataSyncSession, loadCanvasProjectForEditing, saveRemoteUs
 import { listRemoteCanvasProjectsPage, type CanvasLibrarySummary } from "@/services/api/user-data";
 import { useUserStore } from "@/stores/use-user-store";
 import { listProjects } from "@/services/api/projects";
-import { loadCanvasProjectPage } from "@/lib/workspace-route-modules";
+import { loadCanvasProjectPage, workspaceRoutePages } from "@/lib/workspace-route-modules";
 import { resourceFileUrl, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { primeResourceBlobCache } from "@/services/resource-blob-cache";
 import { useSyncProgressStore } from "@/stores/use-sync-progress-store";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
+import { preloadCanvasProject, warmCanvasImages } from "./preload-canvas-project";
 
 const CanvasDeleteProjectsDialog = lazy(() => import("@/components/canvas/canvas-delete-projects-dialog").then((module) => ({ default: module.CanvasDeleteProjectsDialog })));
 
@@ -54,6 +56,8 @@ export default function CanvasPage() {
     const [loadedProjectCount, setLoadedProjectCount] = useState(50);
     const [openingProjectId, setOpeningProjectId] = useState("");
     const openingProjectIdRef = useRef("");
+    const openingController = useRef<AbortController | null>(null);
+    useEffect(() => () => openingController.current?.abort(), []);
     const hydrated = useCanvasStore((state) => state.hydrated);
     const localProjects = useCanvasStore((state) => state.projects);
     const userId = useUserStore((state) => state.user?.id);
@@ -106,14 +110,41 @@ export default function CanvasPage() {
     const preloadProject = useCallback(() => {
         void loadCanvasProjectPage().catch(() => undefined);
     }, []);
+    const preparedLibrary = useRef<string | undefined>(undefined);
+    useEffect(() => {
+        if (!hydrated || !sessionHydrated || !userId || preparedLibrary.current === userId || !projects.length || openingProjectIdRef.current) return;
+        const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+        if (connection?.saveData || connection?.effectiveType === "slow-2g" || connection?.effectiveType === "2g") return;
+        // 列表已可用。只预取编辑器和一张已缓存画布的首屏地址，不读取其他画布或下载图片。
+        preparedLibrary.current = userId;
+        preloadProject();
+        const store = useCanvasStore.getState();
+        for (const { id } of projects) {
+            const cached = store.openProject(id);
+            if (!cached) continue;
+            warmCanvasImages(cached);
+            break;
+        }
+    }, [hydrated, sessionHydrated, userId, projects, preloadProject]);
     const enterProject = useCallback(
         (id: string) => {
             if (openingProjectIdRef.current) return;
             openingProjectIdRef.current = id;
+            const path = workspacePath(`/canvas/${id}${forwardedQuery}`);
+            // 素材转入是一次性中转，返回创作页时不能再从同一链接创建画布。
+            const options = { replace: handoffMode, state: canvasDraftNavigationState(id) };
+            if (workspaceRoutePages.canvasProject.isLoaded()) {
+                const cached = useCanvasStore.getState().openProject(id);
+                if (cached) warmCanvasImages(cached);
+                void navigate(path, options);
+                return;
+            }
+            // 路由切换期间 React 可能保留列表直至编辑器就绪，不能等占位页挂载才发请求。
+            openingController.current = new AbortController();
+            preloadCanvasProject(id, openingController.current.signal);
             setOpeningProjectId(id);
             preloadProject();
-            // 素材转入是一次性中转，返回创作页时不能再从同一链接创建画布。
-            window.requestAnimationFrame(() => navigate(workspacePath(`/canvas/${id}${forwardedQuery}`), { replace: handoffMode, state: canvasDraftNavigationState(id) }));
+            window.requestAnimationFrame(() => navigate(path, options));
         },
         [forwardedQuery, handoffMode, navigate, preloadProject],
     );
@@ -310,18 +341,20 @@ export default function CanvasPage() {
                     <WorkspaceLoadingState label="正在恢复画布" detail="读取本地缓存与账号同步状态" />
                 ) : visibleProjects.length ? (
                     <>
-                        <CollectionGrid className={`canvas-collection-grid${libraryQuery.isFetching && !libraryQuery.isPlaceholderData ? " is-stale" : ""}`}>
-                            {visibleProjects.map((project) => (
-                                <CanvasFolderCard
-                                    key={project.id}
-                                    project={project}
-                                    projectName={project.projectId ? projectNames.get(project.projectId) || "未同步项目" : undefined}
-                                    onClick={() => enterProject(project.id)}
-                                    onPrefetch={preloadProject}
-                                    opening={openingProjectId === project.id}
-                                />
-                            ))}
-                        </CollectionGrid>
+                        <ResourceImageLoadingPausedContext.Provider value={Boolean(openingProjectId)}>
+                            <CollectionGrid className={`canvas-collection-grid${libraryQuery.isFetching && !libraryQuery.isPlaceholderData ? " is-stale" : ""}`}>
+                                {visibleProjects.map((project) => (
+                                    <CanvasFolderCard
+                                        key={project.id}
+                                        project={project}
+                                        projectName={project.projectId ? projectNames.get(project.projectId) || "未同步项目" : undefined}
+                                        onClick={() => enterProject(project.id)}
+                                        onPrefetch={preloadProject}
+                                        opening={openingProjectId === project.id}
+                                    />
+                                ))}
+                            </CollectionGrid>
+                        </ResourceImageLoadingPausedContext.Provider>
                         {libraryQuery.isError ? (
                             <p role="status" className="mt-3 text-center text-xs text-foreground/55">
                                 {libraryQuery.error instanceof Error ? libraryQuery.error.message : "正在显示上次缓存的画布列表"}

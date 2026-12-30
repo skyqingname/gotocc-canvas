@@ -67,7 +67,8 @@ let sessionEpoch = 0;
 const verifiedProjects = new Set<string>();
 const remoteDeletedProjects = new Set<string>();
 const verifiedAssets = new Set<string>();
-type RemoteProjectLoad = { mode: "normal"; promise: Promise<CanvasProject | undefined> };
+type ProjectPreview = (project: CanvasProject) => void;
+type RemoteProjectLoad = { mode: "normal"; promise: Promise<CanvasProject | undefined>; previews: Set<ProjectPreview> };
 const remoteProjectLoadPromises = new Map<string, RemoteProjectLoad>();
 const REMOTE_SYNC_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000, 30_000] as const;
 
@@ -345,7 +346,7 @@ function liveCanvasIfUnchanged(id: string, snapshot: CanvasProject | null | unde
     return live && sameCanvasContent(live, snapshot) ? live : undefined;
 }
 
-export async function loadCanvasProjectForEditing(id: string, options: { onLoad?: (project: CanvasProject) => void } = {}) {
+export async function loadCanvasProjectForEditing(id: string, options: { onLoad?: (project: CanvasProject) => void; onPreview?: ProjectPreview } = {}) {
     const draft = useCanvasStore.getState().getDraftProject(id);
     if (draft) {
         options.onLoad?.(draft);
@@ -353,14 +354,16 @@ export async function loadCanvasProjectForEditing(id: string, options: { onLoad?
     }
     const mode = "normal";
     const existing = remoteProjectLoadPromises.get(id);
-    const existingRequest = existing?.promise;
-    if (existingRequest) {
-        return existingRequest.then(async (loaded) => {
+    if (existing) {
+        if (options.onPreview) existing.previews.add(options.onPreview);
+        return existing.promise.then(async (loaded) => {
             if (loaded) options.onLoad?.(loaded);
             return loaded;
         });
     }
     const epoch = sessionEpoch;
+    const previews = new Set<ProjectPreview>();
+    if (options.onPreview) previews.add(options.onPreview);
     const request = withRemoteUserDataSyncExclusive(async () => {
         if (epoch !== sessionEpoch) throw new Error("账号已切换，请重新打开画布");
         requireRemoteUserDataBaseline();
@@ -391,7 +394,12 @@ export async function loadCanvasProjectForEditing(id: string, options: { onLoad?
             }
             throw error;
         }
-        if (epoch !== sessionEpoch) throw new Error("账号已切换，请重新打开画布");
+        if (epoch !== sessionEpoch || getActiveUserScope() !== scope) throw new Error("账号已切换，请重新打开画布");
+        // 首次打开时，缩略图地址只依赖已获授权的画布内容，无需等待引用素材的分页查询。
+        // 编辑器仍需等素材、合并与版本检查完成后才通过 onLoad 取得可编辑内容。
+        if (previews.size && !pendingLocal && !useCanvasStore.getState().openProject(id)) {
+            for (const preview of previews) preview(remote);
+        }
         await loadReferencedAssets(collectCanvasLoadAssetIds(remote));
         const hash = await canvasContentHash(remote);
         if (epoch !== sessionEpoch || getActiveUserScope() !== scope) throw new Error("账号已切换，请重新打开画布");
@@ -459,7 +467,7 @@ export async function loadCanvasProjectForEditing(id: string, options: { onLoad?
         if (pending) scheduleRemoteUserDataSync();
         return project;
     });
-    const pending = { mode, promise: request } as RemoteProjectLoad;
+    const pending: RemoteProjectLoad = { mode, promise: request, previews };
     remoteProjectLoadPromises.set(id, pending);
     const clearPending = () => {
         if (remoteProjectLoadPromises.get(id) === pending) remoteProjectLoadPromises.delete(id);
@@ -674,14 +682,25 @@ function collectCanvasLoadAssetIds(project: unknown) {
     return collectPromptAssetMentionIds(project, collectAssetIds(project));
 }
 
+const ASSET_BATCH_SIZE = 100;
+const PARALLEL_ASSET_BATCHES = 3;
+
 async function loadReferencedAssets(ids: Iterable<string>, refresh = false) {
     const epoch = sessionEpoch;
     const loadedIds = new Set(useAssetStore.getState().assets.map((asset) => asset.id));
     const pending = [...new Set(ids)].filter((id) => refresh || !loadedIds.has(id) || !verifiedAssets.has(id));
     const records: Asset[] = [];
-    for (let offset = 0; offset < pending.length; offset += 100) {
-        const { assets } = await getRemoteAssetsByIds(pending.slice(offset, offset + 100));
+    // 并行查询，同组按请求顺序一次写入，避免重复重建和持久化整个素材列表。
+    let offset = 0;
+    while (offset < pending.length) {
+        const batches = [];
+        while (offset < pending.length && batches.length < PARALLEL_ASSET_BATCHES) {
+            batches.push(getRemoteAssetsByIds(pending.slice(offset, offset + ASSET_BATCH_SIZE)));
+            offset += ASSET_BATCH_SIZE;
+        }
+        const results = await Promise.all(batches);
         if (epoch !== sessionEpoch) throw new Error("账号已切换，请重新读取素材");
+        const assets = results.flatMap((result) => result.assets);
         acceptRemoteAssets(assets, refresh);
         records.push(...assets);
     }
