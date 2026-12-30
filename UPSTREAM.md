@@ -83,4 +83,4 @@
 | `v1.9.2-custom.007` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-25 发布 |
 | `v1.9.2-custom.008` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-29 发布，配套 Bridge `2.0.0-alpha.2` |
 | `v1.9.4-custom.001` | `v1.9.4` | `d331eca9e96c9652cefa8d1f2a908f5180bae90e` | 2026-12-30 [正式发布](https://github.com/skyqingname/gotocc-canvas/releases/tag/v1.9.4-custom.001)，`85eb29eb` |
-| `v1.9.4-custom.002` | `v1.9.4` | `d331eca9e96c9652cefa8d1f2a908f5180bae90e` | 2026-12-30 [发行记录](https://github.com/skyqingname/gotocc-canvas/releases/tag/v1.9.4-custom.002) · [标签提交](https://github.com/skyqingname/gotocc-canvas/commit/v1.9.4-custom.002) |
+| `v1.9.4-custom.002` | `v1.9.4` | `d331eca9e96c9652cefa8d1f2a908f5180bae90e` | 2026-12-30 [正式发布](https://github.com/skyqingname/gotocc-canvas/releases/tag/v1.9.4-custom.002)，[`abdf3ae7`](https://github.com/skyqingname/gotocc-canvas/commit/abdf3ae703388c1e66bd5954cee2030674c826cf) |
