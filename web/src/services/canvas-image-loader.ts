@@ -1,3 +1,4 @@
+import { multiplexed } from "@/lib/module-preload";
 import { getActiveUserScope } from "@/lib/user-scope";
 
 const MAX_ACTIVE_IMAGE_PREPARATIONS = 4;
@@ -105,7 +106,6 @@ type ImagePreparationJob = {
     timeout?: ReturnType<typeof setTimeout>;
     timeoutMs: number;
     onAbort: () => void;
-    highPriority: boolean;
 };
 
 const queue: ImagePreparationJob[] = [];
@@ -137,7 +137,7 @@ export function isCanvasImageActive(src: string) {
 function enqueueCanvasImage(src: string, signal: AbortSignal, timeoutMs: number, fetchPriority: "auto" | "high"): Promise<HTMLImageElement> {
     if (signal.aborted) return Promise.reject(abortError());
     return new Promise((resolve, reject) => {
-        const job: ImagePreparationJob = { src, fetchPriority, signal, resolve, reject, started: false, settled: false, timeoutMs, onAbort: () => {}, highPriority: fetchPriority === "high" };
+        const job: ImagePreparationJob = { src, fetchPriority, signal, resolve, reject, started: false, settled: false, timeoutMs, onAbort: () => {} };
         job.onAbort = () => {
             if (job.settled) return;
             if (!job.started) {
@@ -155,32 +155,19 @@ function enqueueCanvasImage(src: string, signal: AbortSignal, timeoutMs: number,
     });
 }
 
-function highPriorityImageLimit() {
-    if (typeof performance === "undefined" || typeof location === "undefined") return MAX_ACTIVE_IMAGE_PREPARATIONS;
-    const entries = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
-    const protocols = new Set(entries.filter((entry) => entry.name.startsWith(location.origin)).map((entry) => entry.nextHopProtocol));
-    return protocols.has("h2") || protocols.has("h3") ? HIGH_PRIORITY_IMAGE_LIMIT : MAX_ACTIVE_IMAGE_PREPARATIONS;
-}
-
 export function canvasImagePreparationStats() {
-    return { active: activePreparations, queued: queue.length, limit: highPriorityImageLimit() };
+    return { active: activePreparations, queued: queue.length, limit: MAX_ACTIVE_IMAGE_PREPARATIONS + (multiplexed ? HIGH_PRIORITY_IMAGE_LIMIT : 0) };
 }
 
 function pump() {
-    while (queue.length) {
-        const highLimit = highPriorityImageLimit();
-        const highIndex = queue.findIndex((job) => job.highPriority && !job.settled && !job.signal.aborted);
-        const normalIndex = queue.findIndex((job) => !job.highPriority && !job.settled && !job.signal.aborted);
-        const index = highIndex >= 0 && activeHighPriorityPreparations < highLimit ? highIndex : normalIndex >= 0 && activePreparations - activeHighPriorityPreparations < MAX_ACTIVE_IMAGE_PREPARATIONS ? normalIndex : -1;
+    while (queue.length && (multiplexed || activePreparations < MAX_ACTIVE_IMAGE_PREPARATIONS)) {
+        let index = activeHighPriorityPreparations < HIGH_PRIORITY_IMAGE_LIMIT ? queue.findIndex((job) => job.fetchPriority === "high") : -1;
+        if (index < 0 && activePreparations - activeHighPriorityPreparations < MAX_ACTIVE_IMAGE_PREPARATIONS) index = queue.findIndex((job) => job.fetchPriority === "auto");
         if (index < 0) break;
         const [job] = queue.splice(index, 1);
-        if (!job || job.settled || job.signal.aborted) {
-            if (job) settle(job, undefined, abortError());
-            continue;
-        }
         job.started = true;
         activePreparations += 1;
-        if (job.highPriority) activeHighPriorityPreparations += 1;
+        if (job.fetchPriority === "high") activeHighPriorityPreparations += 1;
         markActiveSource(job.src, 1);
         job.timeout = setTimeout(() => {
             job.image?.removeAttribute("src");
@@ -216,7 +203,7 @@ function settle(job: ImagePreparationJob, image?: HTMLImageElement, error?: unkn
     }
     if (job.started) {
         activePreparations = Math.max(0, activePreparations - 1);
-        if (job.highPriority) activeHighPriorityPreparations = Math.max(0, activeHighPriorityPreparations - 1);
+        if (job.fetchPriority === "high") activeHighPriorityPreparations = Math.max(0, activeHighPriorityPreparations - 1);
         markActiveSource(job.src, -1);
         pump();
     }

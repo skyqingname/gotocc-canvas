@@ -1,6 +1,6 @@
 const navigation = globalThis.performance?.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
 const protocol = navigation?.nextHopProtocol;
-const multiplexed = protocol === "h2" || protocol === "h3";
+export const multiplexed = protocol === "h2" || protocol === "h3";
 const MAX_ACTIVE_PRELOADS = multiplexed ? 16 : protocol === "http/1.1" ? 6 : 4;
 const MAX_BACKGROUND_PRELOADS = 3;
 function editorPreloadLimit() {
