@@ -26,7 +26,7 @@ export function releaseCanvasOpening(id: string) {
 }
 
 // 未点击时只合并请求缩略图地址。确认进入后才借用节点的下载、解码队列，离开即释放。
-export function warmCanvasImages(project: CanvasProject, signal?: AbortSignal) {
+export function warmCanvasImages(project: Pick<CanvasProject, "nodes" | "viewport">, signal?: AbortSignal) {
     const { x, y, k } = project.viewport ?? { x: 0, y: 0, k: 1 };
     const centered = x === 0 && y === 0 && k === 1;
     const left = -(centered ? window.innerWidth / 2 : x) / k;
@@ -40,14 +40,13 @@ export function warmCanvasImages(project: CanvasProject, signal?: AbortSignal) {
         keys.add(meta.storageKey);
         if (keys.size >= MAX_PREVIEW_IMAGES) break;
     }
-    for (const key of keys) {
-        void getResourceAccess(key, "display", "thumbnail")
-            .then((access) => {
-                // 首屏缩略图与前台脚本同等优先，仍共用图片下载和解码队列。
-                if (signal && !signal.aborted && access.actualVariant === "thumbnail") return prepareCanvasImage(resolveResourceAccessURL(access.url), signal, undefined, "high");
-            })
-            .catch(() => undefined);
-    }
+    return Promise.allSettled(
+        Array.from(keys, async (key) => {
+            const access = await getResourceAccess(key, "display", "thumbnail");
+            // 首屏缩略图与前台脚本同等优先，仍共用图片下载和解码队列。
+            if (signal && !signal.aborted && access.actualVariant === "thumbnail") await prepareCanvasImage(resolveResourceAccessURL(access.url), signal, undefined, "high");
+        }),
+    );
 }
 
 export function preloadCanvasProject(id: string, signal: AbortSignal) {

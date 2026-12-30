@@ -14,7 +14,10 @@ import { canCancelGenerationTask } from "@/lib/generation-task-display";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, MouseEvent as ReactMouseEvent, ReactNode, SetStateAction } from "react";
-import { preloadableLazy } from "@/lib/preloadable-lazy";
+import { preloadableLazy, preloadWhenIdle } from "@/lib/preloadable-lazy";
+import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown-lazy";
+import { VideoPlayer } from "@/components/canvas/canvas-video-player";
+import { ModelLogo } from "@/components/model-picker";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -107,7 +110,7 @@ import { useCanvasAudioStem } from "./use-canvas-audio-stem";
 import { CanvasAudioStemDialog } from "@/components/canvas/canvas-audio-stem-dialog";
 import { CanvasAudioStemTask } from "@/components/canvas/canvas-audio-stem-task";
 import { storyboardMinNodeHeight } from "@/lib/canvas/canvas-storyboard-layout";
-import { CanvasPrevisNodePanel } from "@/components/canvas/previs/canvas-previs-node-panel";
+import { CanvasPrevisNodePanel, PrevisMiniViewport } from "@/components/canvas/previs/canvas-previs-node-panel";
 import { useFocusMode } from "@/hooks/use-focus-mode";
 import { canvasReferenceCycleNodeIds, canvasResourceMentionConfigId, canvasResourceMentionReceiverId, connectCanvasResourceMention, getDisallowedCanvasReferenceTypes, isCanvasReferenceTypeAllowed } from "@/lib/canvas/canvas-resource-mention";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
@@ -552,6 +555,32 @@ function CanvasViewportPage() {
             cleanupAssetImages,
             cleanupCanvasFiles,
         });
+
+    useEffect(() => {
+        if (!projectLoaded) return;
+        const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+        if (connection?.saveData || connection?.effectiveType === "slow-2g" || connection?.effectiveType === "2g") return;
+        const signal = canvasOpeningSignal(projectId);
+        // 远端画布可能在编辑器挂载后才就绪，复用首屏节点的下载与解码任务。
+        void warmCanvasImages({ nodes: nodesRef.current, viewport: viewportRef.current }, signal).then(() => {
+            preloadWhenIdle(
+                [
+                    CanvasProjectMediaDialogs.preload,
+                    CanvasProjectStatusDialogs.preload,
+                    AiArtCritiqueModal.preload,
+                    CanvasEmotionWorkspace.preload,
+                    CanvasVideoSegmentDialog.preload,
+                    CanvasImageCollageDialog.preload,
+                    AIMessageMarkdown.preload,
+                    VideoPlayer.preload,
+                    () => import("@/lib/canvas/previs/previs-templates"),
+                    PrevisMiniViewport.preload,
+                    ModelLogo.preload,
+                ],
+                signal,
+            );
+        });
+    }, [projectId, projectLoaded]);
 
     const openAgent = useCallback(() => {
         if (workspaceTeamId) {
