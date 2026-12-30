@@ -174,7 +174,7 @@ import { bringCanvasNodeToFront, type CanvasNodeStackOrder } from "@/lib/canvas/
 const AiArtCritiqueModal = lazy(() => import("@/components/canvas/art-critique/ai-art-critique-modal").then((module) => ({ default: module.AiArtCritiqueModal })));
 import { CanvasNodeGraphContext, type CanvasNodeGraphContextValue } from "@/components/canvas/canvas-node-graph-context";
 import { CanvasRefreshShell } from "./canvas-refresh-shell";
-import { adoptCanvasProjectPreload, warmCanvasImages } from "./preload-canvas-project";
+import { canvasOpeningSignal, releaseCanvasOpening, warmCanvasImages } from "./preload-canvas-project";
 import { canvasNodeCanResyncTask } from "@/lib/canvas/canvas-task-state";
 import type { CanvasImageEmotionPayload } from "@/components/canvas/canvas-node-emotion-panel";
 import { removeCanvasDrawing } from "@/lib/canvas/canvas-drawing-storage";
@@ -265,15 +265,10 @@ export default function CanvasPage() {
         setMounted(true);
         // 编辑器已在内存时不会经过路由占位页。先让首屏缩略图进入共享队列，再挂载各面板。
         if (!id) return;
-        const releasePreload = adoptCanvasProjectPreload(id);
+        const signal = canvasOpeningSignal(id);
         const cached = useCanvasStore.getState().openProject(id);
-        if (!cached) return releasePreload;
-        const controller = new AbortController();
-        warmCanvasImages(cached, controller.signal, id);
-        return () => {
-            controller.abort();
-            releasePreload();
-        };
+        if (cached) warmCanvasImages(cached, signal);
+        return () => releaseCanvasOpening(id);
     }, [id]);
 
     if (!mounted) return <CanvasRefreshShell />;

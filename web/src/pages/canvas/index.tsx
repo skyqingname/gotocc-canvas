@@ -37,7 +37,7 @@ import { useSyncProgressStore } from "@/stores/use-sync-progress-store";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
-import { preloadCanvasProject, transferCanvasProjectPreload, warmCanvasImages } from "./preload-canvas-project";
+import { canvasOpeningSignal, preloadCanvasProject, releaseCanvasOpening, warmCanvasImages } from "./preload-canvas-project";
 
 const CanvasDeleteProjectsDialog = lazy(() => import("@/components/canvas/canvas-delete-projects-dialog").then((module) => ({ default: module.CanvasDeleteProjectsDialog })));
 
@@ -56,13 +56,10 @@ export default function CanvasPage() {
     const [loadedProjectCount, setLoadedProjectCount] = useState(50);
     const [openingProjectId, setOpeningProjectId] = useState("");
     const openingProjectIdRef = useRef("");
-    const openingController = useRef<AbortController | null>(null);
     useEffect(
         () => () => {
             const id = openingProjectIdRef.current;
-            const target = id ? new URL(workspacePath(`/canvas/${id}`), window.location.href).pathname : "";
-            if (id && window.location.pathname === target) transferCanvasProjectPreload(id);
-            else openingController.current?.abort();
+            if (id) releaseCanvasOpening(id);
         },
         [],
     );
@@ -141,15 +138,11 @@ export default function CanvasPage() {
             const path = workspacePath(`/canvas/${id}${forwardedQuery}`);
             // 素材转入是一次性中转，返回创作页时不能再从同一链接创建画布。
             const options = { replace: handoffMode, state: canvasDraftNavigationState(id) };
+            preloadCanvasProject(id, canvasOpeningSignal(id));
             if (workspaceRoutePages.canvasProject.isLoaded()) {
-                const cached = useCanvasStore.getState().openProject(id);
-                if (cached) warmCanvasImages(cached);
                 void navigate(path, options);
                 return;
             }
-            // 路由切换期间 React 可能保留列表直至编辑器就绪，不能等占位页挂载才发请求。
-            openingController.current = new AbortController();
-            preloadCanvasProject(id, openingController.current.signal);
             setOpeningProjectId(id);
             preloadProject();
             window.requestAnimationFrame(() => navigate(path, options));

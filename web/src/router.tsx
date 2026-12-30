@@ -11,7 +11,7 @@ import { FullScreenLoader, WorkspaceRouteLoader } from "@/components/ui/aceterni
 import { StudioOpening } from "@/pages/projects/studio/studio-opening";
 import { workspaceRoutePages } from "@/lib/workspace-route-modules";
 import { preloadableLazy } from "@/lib/preloadable-lazy";
-import { CanvasRefreshShell, CanvasRouteOpening } from "@/pages/canvas/canvas-refresh-shell";
+import { CanvasRouteOpening } from "@/pages/canvas/canvas-refresh-shell";
 import { AuthScene } from "@/pages/auth/auth-scene";
 import RouteErrorPage from "@/pages/route-error";
 import { isGuestWorkspacePath } from "@/lib/guest-workspace";
@@ -263,7 +263,7 @@ const routes: RouteObject[] = [
                 children: [
                     { index: true, element: <Navigate to="canvas" replace /> },
                     { path: "canvas", element: deferred(<CanvasPage />) },
-                    { path: "canvas/:id", element: deferred(<CanvasProjectPage />, <CanvasRefreshShell />) },
+                    { path: "canvas/:id", element: deferred(<CanvasProjectPage />, <CanvasRouteOpening />) },
                     { path: "assets", element: deferred(<AssetsPage />) },
                     { path: "create", element: <RequireFeature feature="creditsEnabled">{deferred(<CreatePage />)}</RequireFeature> },
                     { path: "members", element: deferred(<TeamMembersPage />) },

@@ -1,20 +1,16 @@
 import { useEffect } from "react";
 import { matchPath, useLocation } from "react-router";
-import { preloadCanvasProject, transferCanvasProjectPreload } from "./preload-canvas-project";
+import { workspacePagePath } from "@/lib/workspace-routes";
+import { canvasOpeningSignal, preloadCanvasProject, releaseCanvasOpening } from "./preload-canvas-project";
 
 // 只在已通过登录守卫、尚在等待编辑器代码时并行加载。编辑器内部的占位不重复启动。
 export function CanvasRouteOpening() {
     const { pathname, state } = useLocation();
-    const id = matchPath("/canvas/:id", pathname)?.params.id;
+    const id = matchPath("/canvas/:id", workspacePagePath(pathname))?.params.id;
     useEffect(() => {
-        if (!id || state?.canvasDraft?.id === id) return;
-        const controller = new AbortController();
-        preloadCanvasProject(id, controller.signal);
-        return () => {
-            const target = new URL(`/canvas/${id}`, window.location.href).pathname;
-            if (window.location.pathname.endsWith(target)) transferCanvasProjectPreload(id);
-            else controller.abort();
-        };
+        if (!id) return;
+        if (state?.canvasDraft?.id !== id) preloadCanvasProject(id, canvasOpeningSignal(id));
+        return () => releaseCanvasOpening(id);
     }, [id, state]);
     return <CanvasRefreshShell />;
 }
