@@ -232,12 +232,12 @@ import { copyImageToSystemClipboard } from "./canvas-clipboard";
 const CanvasPrevisWorkbench = lazy(() => import("@/components/canvas/previs/canvas-previs-workbench").then((module) => ({ default: module.CanvasPrevisWorkbench })));
 const CanvasCutEditor = lazy(() => import("./canvas-cut-editor"));
 const CanvasDrawingEditorModal = lazy(() => import("@/components/canvas/canvas-drawing-editor-modal").then((module) => ({ default: module.CanvasDrawingEditorModal })));
-const CanvasProjectMediaDialogs = preloadableLazy(() => import("./canvas-project-media-dialogs").then((module) => ({ default: module.CanvasProjectMediaDialogs })));
-const CanvasProjectStatusDialogs = preloadableLazy(() => import("./canvas-project-status-dialogs").then((module) => ({ default: module.CanvasProjectStatusDialogs })));
-const AiArtCritiqueModal = preloadableLazy(() => import("@/components/canvas/art-critique/ai-art-critique-modal").then((module) => ({ default: module.AiArtCritiqueModal })));
-const CanvasImageCollageDialog = preloadableLazy(() => import("./canvas-image-collage-dialog").then((module) => ({ default: module.CanvasImageCollageDialog })));
-const CanvasVideoSegmentDialog = preloadableLazy(() => import("@/components/canvas/canvas-video-segment-dialog").then((module) => ({ default: module.CanvasVideoSegmentDialog })));
-const CanvasEmotionWorkspace = preloadableLazy(() => import("@/components/canvas/canvas-emotion-workspace").then((module) => ({ default: module.CanvasEmotionWorkspace })));
+const CanvasProjectMediaDialogs = preloadableLazy(async () => ({ default: (await import("./canvas-project-media-dialogs")).CanvasProjectMediaDialogs }));
+const CanvasProjectStatusDialogs = preloadableLazy(async () => ({ default: (await import("./canvas-project-status-dialogs")).CanvasProjectStatusDialogs }));
+const AiArtCritiqueModal = preloadableLazy(async () => ({ default: (await import("@/components/canvas/art-critique/ai-art-critique-modal")).AiArtCritiqueModal }));
+const CanvasImageCollageDialog = preloadableLazy(async () => ({ default: (await import("./canvas-image-collage-dialog")).CanvasImageCollageDialog }));
+const CanvasVideoSegmentDialog = preloadableLazy(async () => ({ default: (await import("@/components/canvas/canvas-video-segment-dialog")).CanvasVideoSegmentDialog }));
+const CanvasEmotionWorkspace = preloadableLazy(async () => ({ default: (await import("@/components/canvas/canvas-emotion-workspace")).CanvasEmotionWorkspace }));
 
 const CanvasTextEditorModal = lazy(() => import("@/components/canvas/canvas-text-editor-modal").then((module) => ({ default: module.CanvasTextEditorModal })));
 

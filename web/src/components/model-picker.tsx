@@ -19,7 +19,7 @@ import { ModelTags } from "@/components/model-tags";
 import { referenceCapabilityTag } from "@/lib/model-tags";
 import { quoteModel, type LogicalModelQuote, type PublicChannelModelAvailability, type PublicChannelModelAvailabilityRun } from "@/services/api/logical-models";
 
-export const ModelLogo = preloadableLazy(() => import("@/components/model-logo").then((module) => ({ default: module.ModelLogo })), {
+export const ModelLogo = preloadableLazy(async () => ({ default: (await import("@/components/model-logo")).ModelLogo }), {
     fallback: ({ size }) => <Cpu className="shrink-0 text-foreground/45" size={size} aria-hidden />,
 });
 

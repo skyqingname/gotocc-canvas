@@ -10,7 +10,7 @@ import type { PrevisScene } from "@/types/previs";
 import { preloadableLazy } from "@/lib/preloadable-lazy";
 import "./canvas-previs-node-card.css";
 
-export const PrevisMiniViewport = preloadableLazy(() => import("./previs-mini-viewport").then((module) => ({ default: module.PrevisMiniViewport })));
+export const PrevisMiniViewport = preloadableLazy(async () => ({ default: (await import("./previs-mini-viewport")).PrevisMiniViewport }));
 
 export function CanvasPrevisNodePanel({ node, scene, readNodeContent, onOpen, professional = true }: { node: CanvasNodeData; scene: PrevisScene | null; readNodeContent: PrevisNodeContentReader; onOpen: () => void; professional?: boolean }) {
     const theme = canvasThemes[useActiveTheme()];
