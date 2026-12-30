@@ -1,6 +1,6 @@
 import { FileText } from "lucide-react";
 
-import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown";
+import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown-lazy";
 import { useUpstreamNodes } from "@/components/canvas/canvas-node-graph-context";
 import { getNodeResourceKind } from "@/lib/canvas/node-registry";
 import type { CanvasTheme } from "@/lib/canvas-theme";

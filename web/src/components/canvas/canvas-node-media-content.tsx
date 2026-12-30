@@ -6,12 +6,12 @@
 import { Image as ImageIcon, ImageOff, LoaderCircle, Music2, Play, RotateCw, Video } from "lucide-react";
 import "./canvas-image-state.css";
 import "./canvas-video-preview-play.css";
-import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useCanvasNodeActions } from "./canvas-node-action-context";
 import { canvasNodeVideoPreviewReference } from "@/lib/canvas/canvas-media-preview";
 import { createDefaultSubtitleStyle } from "@/types/timeline";
 import { CanvasVideoPreviewImage } from "./canvas-video-preview-image";
-import { VideoPlayer } from "@/components/video-player";
+const VideoPlayer = lazy(() => import("@/components/video-player").then((module) => ({ default: module.VideoPlayer })));
 import { CanvasSubtitleOverlay } from "./canvas-subtitle-overlay";
 import { type CanvasNodeData, CanvasNodeType } from "@/types/canvas";
 import { CanvasAudioPlayer } from "./canvas-audio-player";
@@ -198,21 +198,23 @@ export function VideoNodeContent({ node, theme, mediaActive = false, onMediaPlay
             ) : null}
             {url ? (
                 <div className={`relative z-[1] transition-opacity duration-150 ${videoReady ? "opacity-100" : "opacity-0"}`} style={{ width: fitWidth, height: Math.round(fitHeight) }}>
-                    <VideoPlayer
-                        key={playerKey}
-                        src={url}
-                        mimeType={node.metadata?.mimeType}
-                        title={node.title || "视频"}
-                        hasAudio={inferVideoHasAudio(node.metadata)}
-                        autoPlay
-                        preload="metadata"
-                        brandColor={theme.accent.primary}
-                        className="h-full w-full rounded-[var(--node-radius)] bg-black"
-                        dataCanvasNoZoom
-                        compactControls
-                        onCanPlay={() => setVideoReady(true)}
-                        onError={onError}
-                    />
+                    <Suspense fallback={<div className="size-full bg-black" aria-label="正在加载视频播放器" />}>
+                        <VideoPlayer
+                            key={playerKey}
+                            src={url}
+                            mimeType={node.metadata?.mimeType}
+                            title={node.title || "视频"}
+                            hasAudio={inferVideoHasAudio(node.metadata)}
+                            autoPlay
+                            preload="metadata"
+                            brandColor={theme.accent.primary}
+                            className="h-full w-full rounded-[var(--node-radius)] bg-black"
+                            dataCanvasNoZoom
+                            compactControls
+                            onCanPlay={() => setVideoReady(true)}
+                            onError={onError}
+                        />
+                    </Suspense>
                     {activeEntry && activeEntry.text.trim() ? <CanvasSubtitleOverlay text={activeEntry.text} highlight={activeHighlight} style={subtitleStyle} /> : null}
                 </div>
             ) : null}

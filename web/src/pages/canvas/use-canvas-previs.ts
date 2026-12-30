@@ -6,16 +6,13 @@ import { nanoid } from "nanoid";
 import { imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { fitImageNodeSize, fitNodeSize, preserveImageNodeSize } from "@/lib/canvas/canvas-node-size";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
-import { resolvePrevisShotCameraMove } from "@/lib/canvas/previs/previs-camera-techniques";
 import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { createPrevisSceneFromTemplate, type PrevisTemplateId } from "@/lib/canvas/previs/previs-templates";
+import type { PrevisTemplateId } from "@/lib/canvas/previs/previs-templates";
 import type { DramaPrevisRequest } from "@/lib/canvas/drama-previs";
 import { dramaCastAssetCategory, dramaSegmentPrompt } from "@/lib/canvas/drama-canvas-projection";
 import { ensureDramaCanvasAssets } from "@/services/drama-canvas";
 import { resourceFileUrl } from "@/services/api/resources";
-import { mergePrevisOutputPreview, upsertPrevisSceneById } from "@/lib/canvas/previs/previs-session";
-import { PREVIS_DEFAULT_WORLD } from "@/lib/canvas/previs/previs-world";
 import { uploadImage } from "@/services/image-storage";
 import { uploadMediaFile } from "@/services/file-storage";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
@@ -89,7 +86,12 @@ export function useCanvasPrevis({
      * 新场景默认开启世界环境（天空、太阳、地面），打开即是可拍的外景空地。
      */
     const createPrevisShot = useCallback(
-        (templateId: PrevisTemplateId, position?: Position) => {
+        async (templateId: PrevisTemplateId, position?: Position) => {
+            const [{ createPrevisSceneFromTemplate }, { PREVIS_DEFAULT_WORLD }, { upsertPrevisSceneById }] = await Promise.all([
+                import("@/lib/canvas/previs/previs-templates"),
+                import("@/lib/canvas/previs/previs-world"),
+                import("@/lib/canvas/previs/previs-session"),
+            ]);
             const shots = nodesRef.current.filter((node) => node.metadata?.workflowKind === "shot");
             const shotIndex = Math.max(0, ...shots.map((node) => node.metadata?.shotIndex || 0)) + 1;
             let scene = createPrevisSceneFromTemplate(templateId, translate("canvasPage.previs.shot", { index: shotIndex }));
@@ -121,7 +123,7 @@ export function useCanvasPrevis({
     );
 
     const openPrevisWorkbench = useCallback(
-        (nodeId: string) => {
+        async (nodeId: string) => {
             const node = nodesRef.current.find((item) => item.id === nodeId);
             if (!node || node.metadata?.workflowKind !== "shot") return;
             if (shouldUpgradePrevisNodeSize(node)) {
@@ -131,6 +133,7 @@ export function useCanvasPrevis({
             }
             let scene = currentPrevisScenes(projectId, previsScenes).find((item) => item.id === node.metadata?.previsSceneId);
             if (!scene) {
+                const [{ createPrevisSceneFromTemplate }, { upsertPrevisSceneById }] = await Promise.all([import("@/lib/canvas/previs/previs-templates"), import("@/lib/canvas/previs/previs-session")]);
                 // 孤儿节点修复路径：节点存在但场景丢了。这不是「新建」，不弹模板选择，
                 // 用空场景兜底 —— 绝不在用户没选过的情况下塞演员进去。
                 scene = createPrevisSceneFromTemplate("empty", node.metadata?.workflowTitle || node.title || translate("canvasPage.previs.defaultScene"));
@@ -148,7 +151,8 @@ export function useCanvasPrevis({
 
     /** 每次保存都基于 store 中最新 previsScenes upsert，避免旧闭包数组覆盖并发保存。 */
     const savePrevisScene = useCallback(
-        (scene: PrevisScene) => {
+        async (scene: PrevisScene) => {
+            const { upsertPrevisSceneById } = await import("@/lib/canvas/previs/previs-session");
             updateProject(projectId, { previsScenes: upsertPrevisSceneById(currentPrevisScenes(projectId, previsScenes), scene) });
         },
         [previsScenes, projectId, updateProject],
@@ -156,6 +160,7 @@ export function useCanvasPrevis({
 
     const applyPrevisOutput = useCallback(
         async (output: PrevisSceneOutput) => {
+            const [{ mergePrevisOutputPreview }, { resolvePrevisShotCameraMove }] = await Promise.all([import("@/lib/canvas/previs/previs-session"), import("@/lib/canvas/previs/previs-camera-techniques")]);
             const outputProjectId = projectId;
             if (projectIdRef.current !== outputProjectId) throw new Error(translate("canvasPage.previs.projectSwitched"));
             const sourceNodeAtStart = nodesRef.current.find((item) => item.id === previsNodeId);
@@ -405,7 +410,7 @@ export function useCanvasPrevis({
     const prepareDramaPrevis = useCallback(
         async (request: DramaPrevisRequest) => {
             const scope = getActiveUserScope();
-            const { buildDramaPrevisScene, findDramaPrevisDraft } = await import("@/lib/canvas/drama-previs");
+            const [{ buildDramaPrevisScene, findDramaPrevisDraft }, { upsertPrevisSceneById }] = await Promise.all([import("@/lib/canvas/drama-previs"), import("@/lib/canvas/previs/previs-session")]);
             if (projectIdRef.current !== projectId || getActiveUserScope() !== scope) throw new Error("画布或账号已切换，请重新打开剧情段");
             const source = nodesRef.current.find((node) => node.id === request.sourceNodeId);
             const ref = source?.metadata?.dramaRef;

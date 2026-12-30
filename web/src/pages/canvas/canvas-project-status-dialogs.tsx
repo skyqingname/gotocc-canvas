@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Button, Modal } from "antd";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import type { GenerationTask } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
-import { VideoPlayer } from "@/components/video-player";
+const VideoPlayer = lazy(() => import("@/components/video-player").then((module) => ({ default: module.VideoPlayer })));
 import { AppModal } from "@/components/ui/product/app-modal";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { CanvasTaskDetails } from "./canvas-task-details";
@@ -93,5 +93,9 @@ function ResolvedCanvasVideoPreview({ node }: { node: CanvasNodeData }) {
 
     if (failed) return <div className="grid min-h-72 w-full place-items-center text-sm text-white/55">视频地址获取失败，请关闭后重试</div>;
     if (!src) return <div className="grid min-h-72 w-full place-items-center text-sm text-white/55">正在加载视频…</div>;
-    return <VideoPlayer src={src} mimeType={node.metadata?.mimeType} title={node.title || "视频预览"} hasAudio={typeof node.metadata?.hasAudio === "boolean" ? node.metadata.hasAudio : undefined} className="max-h-[84vh] max-w-full bg-black" />;
+    return (
+        <Suspense fallback={<div className="grid min-h-72 w-full place-items-center text-sm text-white/55">正在加载视频播放器…</div>}>
+            <VideoPlayer src={src} mimeType={node.metadata?.mimeType} title={node.title || "视频预览"} hasAudio={typeof node.metadata?.hasAudio === "boolean" ? node.metadata.hasAudio : undefined} className="max-h-[84vh] max-w-full bg-black" />
+        </Suspense>
+    );
 }

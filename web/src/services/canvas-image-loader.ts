@@ -1,6 +1,7 @@
 import { getActiveUserScope } from "@/lib/user-scope";
 
 const MAX_ACTIVE_IMAGE_PREPARATIONS = 4;
+const HIGH_PRIORITY_IMAGE_LIMIT = 10;
 const IMAGE_PREPARATION_TIMEOUT_MS = 60_000;
 const MAX_CACHED_IMAGES = 48;
 const MAX_CACHED_PIXELS = 16_000_000;
@@ -104,12 +105,14 @@ type ImagePreparationJob = {
     timeout?: ReturnType<typeof setTimeout>;
     timeoutMs: number;
     onAbort: () => void;
+    highPriority: boolean;
 };
 
 const queue: ImagePreparationJob[] = [];
 let activePreparations = 0;
+let activeHighPriorityPreparations = 0;
 
-// 正在真正下载/解码的图片地址（受并发上限约束，最多 MAX_ACTIVE_IMAGE_PREPARATIONS 个）。
+// 正在真正下载/解码的图片地址。普通图片最多 MAX_ACTIVE_IMAGE_PREPARATIONS 个，高优先级缩略图在 h2/h3 下单独放宽。
 // 加载骨架只给这些节点播放微光：排队中的上百个节点若同时播放整块尺寸的动画图层，平移缩放会明显掉帧。
 const activeSources = new Map<string, number>();
 const activeListeners = new Set<() => void>();
@@ -134,7 +137,7 @@ export function isCanvasImageActive(src: string) {
 function enqueueCanvasImage(src: string, signal: AbortSignal, timeoutMs: number, fetchPriority: "auto" | "high"): Promise<HTMLImageElement> {
     if (signal.aborted) return Promise.reject(abortError());
     return new Promise((resolve, reject) => {
-        const job: ImagePreparationJob = { src, fetchPriority, signal, resolve, reject, started: false, settled: false, timeoutMs, onAbort: () => {} };
+        const job: ImagePreparationJob = { src, fetchPriority, signal, resolve, reject, started: false, settled: false, timeoutMs, onAbort: () => {}, highPriority: fetchPriority === "high" };
         job.onAbort = () => {
             if (job.settled) return;
             if (!job.started) {
@@ -152,19 +155,32 @@ function enqueueCanvasImage(src: string, signal: AbortSignal, timeoutMs: number,
     });
 }
 
+function highPriorityImageLimit() {
+    if (typeof performance === "undefined" || typeof location === "undefined") return MAX_ACTIVE_IMAGE_PREPARATIONS;
+    const entries = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+    const protocols = new Set(entries.filter((entry) => entry.name.startsWith(location.origin)).map((entry) => entry.nextHopProtocol));
+    return protocols.has("h2") || protocols.has("h3") ? HIGH_PRIORITY_IMAGE_LIMIT : MAX_ACTIVE_IMAGE_PREPARATIONS;
+}
+
 export function canvasImagePreparationStats() {
-    return { active: activePreparations, queued: queue.length, limit: MAX_ACTIVE_IMAGE_PREPARATIONS };
+    return { active: activePreparations, queued: queue.length, limit: highPriorityImageLimit() };
 }
 
 function pump() {
-    while (activePreparations < MAX_ACTIVE_IMAGE_PREPARATIONS && queue.length) {
-        const job = queue.shift()!;
-        if (job.settled || job.signal.aborted) {
-            settle(job, undefined, abortError());
+    while (queue.length) {
+        const highLimit = highPriorityImageLimit();
+        const highIndex = queue.findIndex((job) => job.highPriority && !job.settled && !job.signal.aborted);
+        const normalIndex = queue.findIndex((job) => !job.highPriority && !job.settled && !job.signal.aborted);
+        const index = highIndex >= 0 && activeHighPriorityPreparations < highLimit ? highIndex : normalIndex >= 0 && activePreparations - activeHighPriorityPreparations < MAX_ACTIVE_IMAGE_PREPARATIONS ? normalIndex : -1;
+        if (index < 0) break;
+        const [job] = queue.splice(index, 1);
+        if (!job || job.settled || job.signal.aborted) {
+            if (job) settle(job, undefined, abortError());
             continue;
         }
         job.started = true;
         activePreparations += 1;
+        if (job.highPriority) activeHighPriorityPreparations += 1;
         markActiveSource(job.src, 1);
         job.timeout = setTimeout(() => {
             job.image?.removeAttribute("src");
@@ -200,6 +216,7 @@ function settle(job: ImagePreparationJob, image?: HTMLImageElement, error?: unkn
     }
     if (job.started) {
         activePreparations = Math.max(0, activePreparations - 1);
+        if (job.highPriority) activeHighPriorityPreparations = Math.max(0, activeHighPriorityPreparations - 1);
         markActiveSource(job.src, -1);
         pump();
     }

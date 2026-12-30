@@ -8,7 +8,7 @@ import { AlertCircle, AlertTriangle, CircleStop, CloudOff, Copy, Download, FileT
 import { GenerationToolCard, type GenerationToolStatus } from "@/components/ai/generation-tool-card";
 import { GenerationPhaseSteps } from "@/components/ai/generation-phase-steps";
 import { MessageReasoning } from "@/components/ai/message-reasoning";
-import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown";
+import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown-lazy";
 import { WorkingDots } from "@/components/ai/working-indicator";
 import { UserAvatar } from "@/components/layout/user-avatar";
 import { generationErrorMessage } from "@/lib/generation-error";
