@@ -56,13 +56,21 @@ export default function CanvasPage() {
     const [loadedProjectCount, setLoadedProjectCount] = useState(50);
     const [openingProjectId, setOpeningProjectId] = useState("");
     const openingProjectIdRef = useRef("");
-    useEffect(
-        () => () => {
+    useEffect(() => {
+        // 编辑器分块仍在等待时，浏览器后退可能直接复用尚未卸载的列表。
+        const onBack = () => {
             const id = openingProjectIdRef.current;
-            if (id) releaseCanvasOpening(id);
-        },
-        [],
-    );
+            if (!id || window.location.pathname.replace(/\/$/, "") !== workspacePath("/canvas")) return;
+            releaseCanvasOpening(id);
+            openingProjectIdRef.current = "";
+            setOpeningProjectId("");
+        };
+        window.addEventListener("popstate", onBack);
+        return () => {
+            window.removeEventListener("popstate", onBack);
+            if (openingProjectIdRef.current) releaseCanvasOpening(openingProjectIdRef.current);
+        };
+    }, []);
     const hydrated = useCanvasStore((state) => state.hydrated);
     const localProjects = useCanvasStore((state) => state.projects);
     const userId = useUserStore((state) => state.user?.id);
@@ -145,7 +153,9 @@ export default function CanvasPage() {
             }
             setOpeningProjectId(id);
             preloadProject();
-            window.requestAnimationFrame(() => navigate(path, options));
+            window.requestAnimationFrame(() => {
+                if (openingProjectIdRef.current === id) void navigate(path, options);
+            });
         },
         [forwardedQuery, handoffMode, navigate, preloadProject],
     );
