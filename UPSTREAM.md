@@ -68,6 +68,7 @@
 | GC-17 | 自有改动使用 Apache-2.0，保留既有上游 MIT 授权及第三方通知，构建镜像随附许可 | `LICENSES/Apache-2.0.txt`、`NOTICE`、`LICENSES/MIT.txt`、Dockerfile | `v1.9.2-custom.008` |
 | GC-18 | GO TO CANVAS Bridge 桌面客户端、命令行、安装与 Skill 使用自有品牌。沿用设备身份及协议，配套 `bridge-v2.0.0-alpha.2` | `web/src/pages/bridge/`、`backend/internal/app/bridge_auth.go`、`yingce-bridge/`、`yingce-bridge-desktop/`、`scripts/bridge/`、`.github/workflows/bridge-release.yml` | `v1.9.2-custom.008` |
 | GC-19 | 上游 MITNC-1.1 全文、历史许可和自有声明随镜像分发。保留旧库 130 和素材解析日志，禁止在线迁移后直接跨版本回退。Bridge 2.1 源码支持新旧接口、带版本写入和素材事务，默认安装入口仍指向已发布客户端 | `LICENSE`、`NOTICE`、`LICENSES/`、`backend/internal/database/`、`backend/internal/hostupdate/`、`backend/internal/app/bridge_*`、`yingce-bridge/`、`web/src/pages/bridge/` | `v1.9.4-custom.001` |
+| GC-20 | 后端和独立 Agent 共用 Pi 运行时。更新 `undici`、`ws`，仅对 SDK 固定的旧版 `cross-spawn`、`minimatch` 和 `semver` 指定修复版本。同步上游时复查依赖树，SDK 已采用安全版本时移除相应覆盖，并在发行镜像的 Node 版本下核对 `npm ci --omit=dev --ignore-scripts` 和 `npm audit --omit=dev` | `backend/agent-runtime/pi/package.json`、`backend/agent-runtime/pi/package-lock.json` | `v1.9.4-custom.002` |
 
 ## 发行对应
 
@@ -82,3 +83,4 @@
 | `v1.9.2-custom.007` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-25 发布 |
 | `v1.9.2-custom.008` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-29 发布，配套 Bridge `2.0.0-alpha.2` |
 | `v1.9.4-custom.001` | `v1.9.4` | `d331eca9e96c9652cefa8d1f2a908f5180bae90e` | 2026-12-30 [正式发布](https://github.com/skyqingname/gotocc-canvas/releases/tag/v1.9.4-custom.001)，`85eb29eb` |
+| `v1.9.4-custom.002` | `v1.9.4` | `d331eca9e96c9652cefa8d1f2a908f5180bae90e` | 2026-12-30 [发行记录](https://github.com/skyqingname/gotocc-canvas/releases/tag/v1.9.4-custom.002) · [标签提交](https://github.com/skyqingname/gotocc-canvas/commit/v1.9.4-custom.002) |
