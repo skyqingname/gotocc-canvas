@@ -69,7 +69,7 @@ jobs:
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#bridge-v}"
-          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.2"; fi
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.1.0"; fi
           mkdir -p stage-linux
           cp "dist-bridge/gotocanvas-bridge-${{ matrix.target }}" stage-linux/gotocanvas-bridge
           tar -czf "dist-bridge/gotocanvas-bridge_${VERSION}_linux_amd64.tar.gz" -C stage-linux gotocanvas-bridge
@@ -79,7 +79,7 @@ jobs:
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#bridge-v}"
-          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.2"; fi
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.1.0"; fi
           if [[ "${{ matrix.goos }}" == "windows" ]]; then
             cp "dist-bridge/gotocanvas-bridge-${{ matrix.target }}.exe" "dist-bridge/gotocanvas-bridge_${VERSION}_windows_amd64.exe"
           else
@@ -129,7 +129,7 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
           VERSION="${GITHUB_REF_NAME#bridge-v}"
-          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.2"; fi
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.1.0"; fi
           APP_PATH="yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/GO TO CANVAS Bridge.app"
           STAGE_DIR="$(mktemp -d)"
           if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]]; then
@@ -148,7 +148,7 @@ jobs:
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#bridge-v}"
-          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.0.0-alpha.2"; fi
+          if [[ "$VERSION" == "$GITHUB_REF_NAME" ]]; then VERSION="2.1.0"; fi
           cp yingce-bridge-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe "dist-bridge/GO-TO-CANVAS-Bridge_${VERSION}_x64-setup.exe"
 
       - uses: actions/upload-artifact@v4

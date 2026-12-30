@@ -1,16 +1,18 @@
 GoToCC Canvas
 
-GoToCC Canvas changes are distributed under the Apache License, Version 2.0
-(see LICENSE). They include changes to canvas synchronization, task recovery,
-Bridge integration and the image creation assistant. The upstream material
-and third-party components retain their original copyright and license terms.
+GoToCC's own contributions are offered under the Apache License, Version 2.0
+(see LICENSES/Apache-2.0.txt). Upstream code and covered modifications
+remain subject to the applicable upstream terms. This distribution includes
+Open AI Canvas v1.9.4 under MITNC-1.1 (see LICENSE). The prior MIT notice
+and grant for the earlier code, including the adaptations from pull requests
+1260, 1261, 1262 and 1121, are preserved in LICENSES/MIT.txt.
 
 Open AI Canvas
 Copyright (C) 2026 ddcat and contributors
 
-The inherited Open AI Canvas code and MIT-licensed changes adapted from
-ddcat-ai/open-ai-canvas pull requests 1260, 1261, 1262 and 1121 retain the
-MIT License. The complete upstream grant and notice are in LICENSES/MIT.txt.
+This project is licensed under the MIT + No Capture License (MITNC-1.1).
+SPDX-License-Identifier: LicenseRef-MITNC-1.1
+The complete license text is provided in LICENSE.
 
 The 3D World Engine component, also referred to in this repository as the world engine or 3D previs stage, is copyrighted by 上海造梦星辰数字科技有限公司 and licensed under the MIT License.
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -563,9 +564,11 @@ func (s *Service) drainBridgeQueuedJobsForDevice(deviceID string) {
 			if res.Error != nil || res.RowsAffected == 0 {
 				return res.Error
 			}
-			_ = tx.Model(&model.BridgeJobAttempt{}).
+			if err := tx.Model(&model.BridgeJobAttempt{}).
 				Where("id = ?", job.ActiveAttemptID).
-				Updates(map[string]any{"execution_phase": bridge.PhaseOffered, "updated_at": now}).Error
+				Updates(map[string]any{"execution_phase": bridge.PhaseOffered, "updated_at": now}).Error; err != nil {
+				return err
+			}
 			if err := tx.Create(&model.BridgeControlOutbox{
 				ID:          newID(),
 				DeviceID:    deviceID,
@@ -816,7 +819,7 @@ func (s *Service) ReconcileBridgeJob(userID, jobID string, req BridgeReconcileRe
 			}
 			return err
 		}
-		if job.ReconcileState != bridge.ReconcileReconciling && job.ReconcileState != bridge.ReconcileOutcomeUnknown {
+		if job.ReconcileState != bridge.ReconcileOutcomeUnknown || bridge.IsTerminalPhase(job.ExecutionPhase) {
 			return kernel.NewAppError(409, "当前任务不在待人工核对状态")
 		}
 		var attempt model.BridgeJobAttempt
@@ -828,22 +831,28 @@ func (s *Service) ReconcileBridgeJob(userID, jobID string, req BridgeReconcileRe
 			Update("acknowledged_at", now).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(map[string]any{
+		res := tx.Model(&model.BridgeJob{}).Where("id = ? AND reconcile_state = ?", job.ID, bridge.ReconcileOutcomeUnknown).Updates(map[string]any{
 			"execution_phase": outcome,
 			"reconcile_state": bridge.ReconcileHumanReconciled,
 			"completed_at":    now,
 			"updated_at":      now,
-		}).Error; err != nil {
-			return err
+		})
+		if res.Error != nil {
+			return res.Error
 		}
-		_ = tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", job.ActiveAttemptID).Updates(map[string]any{
+		if res.RowsAffected != 1 {
+			return NewAppError(http.StatusConflict, "任务核对状态已变化，请刷新后重试")
+		}
+		if err := tx.Model(&model.BridgeJobAttempt{}).Where("id = ?", job.ActiveAttemptID).Updates(map[string]any{
 			"execution_phase": outcome,
 			"reconcile_state": bridge.ReconcileHumanReconciled,
 			"reconciled_by":   userID,
 			"reconcile_note":  note,
 			"finished_at":     now,
 			"updated_at":      now,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
 		return s.repo.AppendBridgeJobEventTx(tx, job.ID, job.UserID, job.ActiveAttemptID, "human_reconciled", map[string]any{
 			"outcome": outcome,
 			"note":    note,
@@ -1338,6 +1347,7 @@ func (s *Service) handleBridgeJobReceipt(sess *BridgeSession, p bridge.JobReceip
 		if err := tx.Model(&model.BridgeJob{}).Where("id = ?", job.ID).Updates(jobUpdates).Error; err != nil {
 			return err
 		}
+		// 确认回写仅记录投递回执，失败可由后续消息或投递重试补写，不改变任务状态机。
 		_ = tx.Model(&model.BridgeControlOutbox{}).
 			Where("device_id = ? AND job_id = ? AND attempt_id = ?", sess.DeviceID, job.ID, attempt.ID).
 			Update("acknowledged_at", now).Error
@@ -1376,13 +1386,14 @@ func (s *Service) handleBridgeReconcileSnapshot(sess *BridgeSession, p bridge.Re
 	if err != nil {
 		return err
 	}
+	var joinErr error
 	for _, attempt := range active {
 		if _, seen := deviceSide[attempt.ID]; seen {
 			continue
 		}
 		// Missing from device ledger after START_AUTHORIZED is NEVER proof it didn't execute.
 		if attempt.ExecutionPhase == bridge.PhaseStartAuthorized || attempt.ExecutionPhase == bridge.PhaseStarting || attempt.ExecutionPhase == bridge.PhaseSubmitted || attempt.ExecutionPhase == bridge.PhaseRunning {
-			_ = s.repo.WithBridgeTx(func(tx *gorm.DB) error {
+			err := s.repo.WithBridgeTx(func(tx *gorm.DB) error {
 				var job model.BridgeJob
 				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&job, "id = ?", attempt.JobID).Error; err != nil {
 					return err
@@ -1413,7 +1424,10 @@ func (s *Service) handleBridgeReconcileSnapshot(sess *BridgeSession, p bridge.Re
 					"message": "重连对账时设备账本缺少该已授权尝试记录，已标记为结果未知，请人工核对（不会自动重跑）",
 				}, now)
 			})
+			if err != nil {
+				joinErr = errors.Join(joinErr, err)
+			}
 		}
 	}
-	return nil
+	return joinErr
 }

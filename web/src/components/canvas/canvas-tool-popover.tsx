@@ -25,7 +25,8 @@ export function CanvasToolPopover({ open, onOpenChange, content, label, ...props
             arrow={false}
             getPopupContainer={() => document.body}
             autoAdjustOverflow={false}
-            align={{ offset: [0, 0], overflow: { adjustX: false, adjustY: false, shiftX: false, shiftY: false } }}
+            // 放大编辑器里锚点靠右时菜单会伸出视口被切掉：允许贴边平移进视口（不翻转方向）。
+            align={{ offset: [0, 0], overflow: { adjustX: false, adjustY: false, shiftX: true, shiftY: true } }}
             // 外层内边距不接收指针，点击它等同点击浮层外部。
             styles={{ root: { padding: TOOL_POPOVER_VIEWPORT_GAP, pointerEvents: "none" }, container: { padding: 0, background: "transparent", boxShadow: "none", pointerEvents: "auto" } }}
             content={

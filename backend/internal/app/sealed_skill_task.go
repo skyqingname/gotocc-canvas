@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
+	"strings"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -104,7 +105,10 @@ func (s *Service) sealedSkillTaskBillingOrder(userID string, task *model.Task, i
 	if err := json.Unmarshal(raw, &draft); err != nil {
 		return nil, BadAuthRequest("封装技能文本任务输入格式无效")
 	}
-	if err := s.resolveGenerationPrompt(userID, task.Prompt, &draft); err != nil {
+	if strings.TrimSpace(draft.Prompt) == "" {
+		draft.Prompt = task.Prompt
+	}
+	if _, err := s.prepareCanvasGenerationPrompt(userID, &draft); err != nil {
 		return nil, err
 	}
 	nav, err := s.openSealedNavigation(draft, *task)

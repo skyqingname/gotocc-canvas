@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-VERSION="${GOTOCANVAS_BRIDGE_VERSION:-${YINGCE_BRIDGE_VERSION:-2.0.0-alpha.2}}"
+VERSION="${GOTOCANVAS_BRIDGE_VERSION:-${YINGCE_BRIDGE_VERSION:-2.1.0}}"
 BASE_URL="${GOTOCANVAS_BRIDGE_BASE_URL:-${YINGCE_BRIDGE_BASE_URL:-https://github.com/skyqingname/gotocc-canvas/releases/download/bridge-v${VERSION}}}"
 INSTALL_DIR="${GOTOCANVAS_BRIDGE_INSTALL_DIR:-${YINGCE_BRIDGE_INSTALL_DIR:-$HOME/.local/bin}}"
 
@@ -43,5 +43,6 @@ fi
 mkdir -p "$INSTALL_DIR"
 tar -xzf "${TMP}/${ASSET}" -C "$TMP"
 install -m 0755 "${TMP}/gotocanvas-bridge" "${INSTALL_DIR}/gotocanvas-bridge"
+ln -sf "${INSTALL_DIR}/gotocanvas-bridge" "${INSTALL_DIR}/yc"
 echo "安装完成: ${INSTALL_DIR}/gotocanvas-bridge"
 echo "下一步: ${INSTALL_DIR}/gotocanvas-bridge login --server https://huabu.gotocc.xyz"

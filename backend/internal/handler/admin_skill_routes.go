@@ -6,6 +6,7 @@ package handler
 import (
 	"mime"
 	"net/http"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -15,12 +16,7 @@ import (
 func RegisterAdminSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r = r.Group("", requireSkillAdministration(svc))
 	registerAdminSkillUsageRoutes(r, svc)
-	r.GET("/admin/skills", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/skills", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, pageSize, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -35,14 +31,9 @@ func RegisterAdminSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Cache-Control", "private, no-store")
 		ok(c, list)
-	})
+	}))
 
-	r.GET("/admin/skills/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/skills/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		skill, err := svc.AdminSkillDetail(user, c.Param("id"))
 		if err != nil {
 			failService(c, err)
@@ -50,14 +41,9 @@ func RegisterAdminSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Cache-Control", "private, no-store")
 		ok(c, gin.H{"skill": skill})
-	})
+	}))
 
-	r.PUT("/admin/skills/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.PUT("/admin/skills/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req service.AdminSkillInfoRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -70,14 +56,9 @@ func RegisterAdminSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"skill": skill})
-	})
+	}))
 
-	r.PATCH("/admin/skills/:id/status", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.PATCH("/admin/skills/:id/status", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
 		var req struct {
 			Enabled *bool `json:"enabled"`
@@ -92,27 +73,17 @@ func RegisterAdminSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, gin.H{"skill": skill})
-	})
+	}))
 
-	r.DELETE("/admin/skills/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.DELETE("/admin/skills/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 		if err := svc.AdminDeleteSkill(user, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
 		ok(c, gin.H{"deleted": true})
-	})
+	}))
 
-	r.GET("/admin/skills/:id/files", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/skills/:id/files", withUser(svc, func(c *gin.Context, user *model.User) {
 		files, err := svc.AdminSkillPackageFiles(user, c.Param("id"))
 		if err != nil {
 			failService(c, err)
@@ -120,14 +91,9 @@ func RegisterAdminSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Cache-Control", "private, no-store")
 		ok(c, gin.H{"files": files})
-	})
+	}))
 
-	r.PUT("/admin/skills/:id/files", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.PUT("/admin/skills/:id/files", withUser(svc, func(c *gin.Context, user *model.User) {
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.SkillPackageEditMaxBytes)
 		var req service.SkillPackageEditRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
@@ -140,14 +106,9 @@ func RegisterAdminSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 
-	r.GET("/admin/skills/:id/file", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/skills/:id/file", withUser(svc, func(c *gin.Context, user *model.User) {
 		file, err := svc.AdminSkillPackageFile(user, c.Param("id"), c.Query("path"))
 		if err != nil {
 			failService(c, err)
@@ -155,14 +116,9 @@ func RegisterAdminSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		c.Header("Cache-Control", "private, no-store")
 		ok(c, gin.H{"file": file})
-	})
+	}))
 
-	r.GET("/admin/skills/:id/file/raw", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/skills/:id/file/raw", withUser(svc, func(c *gin.Context, user *model.User) {
 		data, mimeType, fileName, err := svc.AdminSkillPackageRawFile(user, c.Param("id"), c.Query("path"))
 		if err != nil {
 			failService(c, err)
@@ -173,5 +129,5 @@ func RegisterAdminSkillRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
 		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": fileName}))
 		c.Data(http.StatusOK, mimeType, data)
-	})
+	}))
 }

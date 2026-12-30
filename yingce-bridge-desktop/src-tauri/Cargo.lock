@@ -1566,7 +1566,7 @@ dependencies = [
 
 [[package]]
 name = "gotocanvas-bridge-desktop"
-version = "2.0.0-alpha.2"
+version = "2.1.0"
 dependencies = [
  "reqwest 0.12.28",
  "serde",

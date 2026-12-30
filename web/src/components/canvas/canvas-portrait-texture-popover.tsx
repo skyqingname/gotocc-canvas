@@ -77,8 +77,12 @@ export function CanvasPortraitTexturePopover({ value, placement = "topLeft", aut
             autoAdjustOverflow={autoAdjustOverflow}
             align={autoAdjustOverflow ? undefined : { overflow: { adjustX: false, adjustY: false, shiftX: false, shiftY: false } }}
             arrow={false}
+            getPopupContainer={(trigger) => trigger.closest<HTMLElement>(".ant-modal") ?? document.body}
             content={content}
-            styles={{ content: { padding: 0, overflow: "hidden", background: theme.spatial.elevated, border: `1px solid ${theme.toolbar.border}`, borderRadius: 8, boxShadow: `0 20px 64px ${theme.spatial.shadow}` } }}
+            styles={{
+                root: { zIndex: "var(--z-dialog-menu)" },
+                content: { padding: 0, overflow: "hidden", background: theme.spatial.elevated, border: `1px solid ${theme.toolbar.border}`, borderRadius: 8, boxShadow: `0 20px 64px ${theme.spatial.shadow}` },
+            }}
         >
             <button
                 type="button"

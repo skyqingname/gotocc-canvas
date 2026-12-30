@@ -14,6 +14,11 @@ import (
 	"yingce/backend/internal/repository"
 )
 
+const (
+	creationConversationMessageLimit    = 5000
+	creationConversationMaxPayloadBytes = 16 << 20
+)
+
 type CreationHistoryMessage struct {
 	ID       string         `json:"id"`
 	BeforeID string         `json:"beforeId,omitempty"`
@@ -270,20 +275,29 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 				changed = true
 			}
 		}
-		messages, err := repo.CreationConversationMessages(userID, id)
+		stats, err := repo.CreationConversationMessageStats(userID, id)
 		if err != nil {
 			return err
 		}
-		byID := map[string]model.CreationConversationMessage{}
-		totalBytes := 0
-		var sequence int64
-		for _, item := range messages {
-			byID[item.ID] = item
-			totalBytes += len(item.PayloadJSON)
-			if item.Sequence > sequence {
-				sequence = item.Sequence
+		requestedIDs := make([]string, 0, len(req.Messages))
+		for _, item := range req.Messages {
+			requestedIDs = append(requestedIDs, item.ID)
+			// A deferred prompt can reference an unchanged reply outside this batch.
+			if item.BeforeID != "" {
+				requestedIDs = append(requestedIDs, item.BeforeID)
 			}
 		}
+		messages, err := repo.CreationConversationMessagesByIDs(userID, id, requestedIDs)
+		if err != nil {
+			return err
+		}
+		byID := make(map[string]model.CreationConversationMessage, len(messages))
+		for _, item := range messages {
+			byID[item.ID] = item
+		}
+		totalBytes := stats.PayloadBytes
+		messageCount := stats.Count
+		sequence := stats.MaxSequence
 		seen := map[string]bool{}
 		for _, item := range req.Messages {
 			if !historyID.MatchString(item.ID) || item.Revision < 0 || seen[item.ID] || (item.BeforeID != "" && (!historyID.MatchString(item.BeforeID) || item.BeforeID == item.ID)) {
@@ -291,7 +305,7 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 			}
 			seen[item.ID] = true
 			old := byID[item.ID]
-			if old.Revision == 0 && len(byID) >= 5000 {
+			if old.Revision == 0 && messageCount >= creationConversationMessageLimit {
 				return BadAuthRequest("创作对话已达到历史容量上限")
 			}
 			if old.Deleted {
@@ -308,10 +322,13 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 					conflicts = append(conflicts, item.ID)
 					continue
 				}
+				if old.Revision == 0 {
+					messageCount++
+				}
 				old.UserID, old.ConversationID, old.ID = userID, id, item.ID
 				old.Revision++
 				old.Deleted = true
-				totalBytes -= len(old.PayloadJSON)
+				totalBytes -= int64(len(old.PayloadJSON))
 				old.PayloadJSON = ""
 				if err := repo.SaveCreationConversationMessage(&old, nil); err != nil {
 					return err
@@ -372,8 +389,8 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 					}
 				}
 			}
-			totalBytes += len(payload) - len(old.PayloadJSON)
-			if totalBytes > 16<<20 || (old.Revision == 0 && len(byID) >= 5000) {
+			totalBytes += int64(len(payload) - len(old.PayloadJSON))
+			if totalBytes > creationConversationMaxPayloadBytes {
 				return BadAuthRequest("创作对话已达到历史容量上限")
 			}
 			message := model.CreationConversationMessage{UserID: userID, ConversationID: id, ID: item.ID, Revision: old.Revision + 1, PayloadJSON: payload, CreatedAt: created}
@@ -402,6 +419,9 @@ func (s *Service) SyncCreationHistory(userID, id string, req CreationHistoryMuta
 				return err
 			}
 			byID[item.ID] = message
+			if old.Revision == 0 {
+				messageCount++
+			}
 			changed = true
 		}
 		if changed {

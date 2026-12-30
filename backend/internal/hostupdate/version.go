@@ -47,6 +47,14 @@ func compareParsedVersions(a, b versionPart) int {
 			return 1
 		}
 	}
+	// GoToCC 的 -custom.NNN 是同一上游正式版之后的修订。其他后缀仍按预发布比较。
+	aCustom, bCustom := isCustomRevision(a.pre), isCustomRevision(b.pre)
+	if aCustom != bCustom {
+		if aCustom {
+			return 1
+		}
+		return -1
+	}
 	if len(a.pre) == 0 && len(b.pre) > 0 {
 		return 1
 	}
@@ -101,4 +109,16 @@ func parseVersion(raw string) (versionPart, bool) {
 		parsed.pre = strings.FieldsFunc(parts[1], func(r rune) bool { return r == '.' || r == '-' })
 	}
 	return parsed, true
+}
+
+func isCustomRevision(parts []string) bool {
+	if len(parts) != 2 || parts[0] != "custom" || len(parts[1]) != 3 {
+		return false
+	}
+	for _, digit := range parts[1] {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
 }

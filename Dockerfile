@@ -38,7 +38,7 @@ RUN bun scripts/inspiration-content.mjs prepare --package /opt/canvas-inspiratio
 # 运行镜像：nginx 托管静态前端，并在 Compose 中把 /api 转发到后端服务。
 FROM nginx:1.27-alpine
 COPY LICENSE NOTICE /usr/share/doc/gotocc-canvas/
-COPY LICENSES/MIT.txt /usr/share/doc/gotocc-canvas/LICENSES/
+COPY LICENSES/ /usr/share/doc/gotocc-canvas/LICENSES/
 
 ARG INSPIRATION_CONTENT_REPOSITORY=ddcat-ai/open-ai-canvas
 RUN printf '%s\n' "$INSPIRATION_CONTENT_REPOSITORY" > /opt/canvas-inspiration-repository

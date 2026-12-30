@@ -393,7 +393,7 @@ func antigravityMediaPart(media providerMedia) (antigravity.Part, error) {
 	if err != nil {
 		return antigravity.Part{}, err
 	}
-	if mimeType, data, ok := splitDataURL(value); ok {
+	if mimeType, data, ok := parseBase64DataURL(value); ok {
 		return antigravity.Part{ImageMIME: mimeType, ImageData: data}, nil
 	}
 	return antigravity.Part{URL: value}, nil

@@ -6,36 +6,41 @@
 
 | 项 | 值 |
 | --- | --- |
-| 上游 Release | `v1.9.2`（另整合上游 `main` 至 `140d1f70`） |
-| 上游提交 | `140d1f70804bb5097f7fca9acd392ccfbb974e42` |
-| 整合方式 | 初始基线为 `v1.9.2`。`.004` 通过合并提交 `2bcd7c49` 提前纳入 `main@140d1f70`，`.005` 沿用该基线 |
+| 上游 Release | `ddcat-ai/open-ai-canvas@v1.9.4` |
+| 上游提交 | `d331eca9e96c9652cefa8d1f2a908f5180bae90e` |
+| 整合方式 | 从自有 `v1.9.2-custom.008` 合入正式标签，包含 `v1.9.3` 和 `v1.9.4` 相对 `140d1f70` 的增量。已提前移植的功能逐项核对，避免重复实现。 |
 
 ## 分支与来源
 
 - `main` 是自有主干：上游 Release 加自有改动。自有开发从 `main` 开分支，经 PR 合回。
 - 常规同步只按上游正式 Release tag 并入。`.004` 提前整合为单次例外。
-- `.004` 已将 Bridge 上传目标记录为主序列 130，保留原名和校验值。后续合入的上游迁移在源码保留原编号，更新 `upstreamSchemaVersion`，`withLegacyBridgeMigration` 在生成本仓库执行计划时将上游 130 及以后顺延一位。新增自有迁移仍走独立序列。
+- 自有 `.004` 已执行的 Bridge 主迁移 130 保留原名和校验值。上游 `v1.9.4` 从 129 跳到 131，沿用 131–134 的原编号。后续先核对历史迁移和编号，不自动顺延。新增自有迁移走 `gotocc_schema_migrations`。
 - 本仓库不保存上游的 tag。自有发行 tag 与上游 tag 同名时，以“仓库 + tag + 提交”区分。
 - 要回馈上游的修复，另在分叉 `skyqingname/open-ai-canvas` 开分支向上游提 PR，不从本仓库直接提。
 
 ## 并入上游新版本
 
-```sh
-git remote add upstream https://github.com/ddcat-ai/open-ai-canvas.git   # 首次
-git fetch --no-tags upstream tag vX.Y.Z
-git switch -c sync/vX.Y.Z origin/main
-git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
-```
+**默认流程**（2026-12-30 起）　收到画布“升级”“更新”或“同步上游”的要求时，除非用户明确缩小范围，直接完成源码整合、开发机验证、自有仓库 PR 和合入 `main`。合入主线无需再次询问。验证通过后汇报主线提交、候选版本、验证结果和未覆盖项，征得用户同意后再推发行标签、构建发布和核对资产。生产部署另需明确授权。
 
-解决冲突时以上游完整树为底，逐项保留下表的自有改动，不拿旧的自有整树覆盖上游。合并后更新本文件的基线与发行对应表，再经 PR 合入 `main`。
+1. 确认上游正式 Release、标签对应的提交和 `origin/main`，核对上一次已整合的上游提交。使用独立工作树，保留其他开发中的改动。首次配置 `upstream` 时使用 `https://github.com/ddcat-ai/open-ai-canvas.git`。
 
-常见冲突：`VERSION` 改成新基线的 `-custom.001`；`CHANGELOG.md` 两边的条目都保留；`.github/workflows/publish-images.yml` 保留 GC-1 的三处改动；上游改了 `.github/dependabot.yml` 时保持删除。
+   ```sh
+   git fetch --no-tags origin main
+   git fetch --no-tags upstream refs/tags/vX.Y.Z
+   upstream_commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+   git switch -c sync/vX.Y.Z origin/main
+   git merge --no-ff --no-commit "$upstream_commit"
+   ```
+
+2. 对照下表逐项保留自有功能。检查已提前移植的改动、迁移编号、授权与署名、更新器、发布工作流及客户端兼容性。更新本表、候选 `VERSION` 和 `CHANGELOG.md`，保留两边历史。保留 GC-1 的触发条件，保持删除上游 Dependabot 配置。
+3. 在开发机按影响完成构建、静态检查与本地功能验证。迁移有变化时用隔离库验证旧版升级、重复执行和空库初始化。修正失败项并复验。通过后提交、提 PR，以合并提交保留上游历史。若主线已变化，先整合新改动并验证受影响部分。
+4. 拉取合并后的 `origin/main`，核对它包含上游提交，且文件树与验证过的版本一致。同步维护参数及交接记录。尚未获准发布时只记录候选状态，保留当前正式版和线上运行记录。
 
 ## 版本号
 
 自有发行写作 `vX.Y.Z-custom.NNN`：`X.Y.Z` 是整合的上游 Release，`NNN` 从 `001` 起，同一基线逐次加一。`VERSION`、`CHANGELOG.md` 的 `## vX.Y.Z-custom.NNN` 标题和 tag 三者一致，镜像标签是去掉 `v` 的同一串。
 
-不用网关那种 `+custom.NNN`：画布更新器比较版本时丢弃 `+` 之后的部分，容器镜像标签也不能含 `+`。`-custom.NNN` 在更新器里按后缀数字排序，新基线总是更新。
+自有 Host Updater 将同一基线的 `-custom.NNN` 排在上游正式版之后，修订按数字递增。例如 `v1.9.4 < v1.9.4-custom.001 < v1.9.4-custom.002 < v1.9.5`。这是本项目更新器的排序约定。更新器会丢弃 `+` 之后的部分，容器镜像标签也不能含 `+`。
 
 ## 自有改动
 
@@ -57,10 +62,11 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | GC-12 | 生成作品下载断流后按强 ETag 续传，跨域跳转剥离渠道凭据，原任务加密检查点保存续传位置。已打开的画布自动接回后台恢复的作品 | `backend/internal/app/task_media_{download,recovery,storage}.go`、`web/src/pages/canvas/use-canvas-generation.ts` | `v1.9.2-custom.006` |
 | GC-13 | 按渠道和 HTTPS 存储主机限定下载备用线路，直连中断后经本地 SOCKS5 套接字续传，连接故障可回落 | `backend/internal/app/task_media_download.go`、`backend/internal/app/task_media_fallback_gotocc.go`、`backend/internal/outbound/media_socks_gotocc.go` | `v1.9.2-custom.007` |
 | GC-14 | 移植上游 [#1260](https://github.com/ddcat-ai/open-ai-canvas/pull/1260) `043429c5`、[#1261](https://github.com/ddcat-ai/open-ai-canvas/pull/1261) `ce9f2c0d`、[#1262](https://github.com/ddcat-ai/open-ai-canvas/pull/1262) `d634c60c` 和 [#1121](https://github.com/ddcat-ai/open-ai-canvas/pull/1121) `3e319f78` 的保存、历史找回和当轮回执逻辑，保留自有排队、订单、技能费及素材绑定处理 | `web/src/services/user-data-sync.ts`、`web/src/pages/canvas/`、`backend/internal/app/task_history.go`、`backend/internal/repository/repository_tasks.go` | `v1.9.2-custom.008` |
-| GC-15 | 在已有 Bridge 和 MCP 上独立实现 [#1313](https://github.com/ddcat-ai/open-ai-canvas/pull/1313) 涉及的旧连线兼容、重复连接去重、既有媒体绑定和提示词同步。未引入该 PR 源码或新版 CLI | `backend/internal/canvas/document/connection_fields.go`、`backend/internal/app/bridge_input.go`、`yingce-bridge/internal/localmcp/` | `v1.9.2-custom.008` |
+| GC-15 | 在已有 Bridge 和 MCP 上独立实现 [#1313](https://github.com/ddcat-ai/open-ai-canvas/pull/1313) 涉及的旧连线兼容、重复连接去重、既有媒体绑定和提示词同步。`.008` 当时未引入该 PR 源码或新版 CLI | `backend/internal/canvas/document/connection_fields.go`、`backend/internal/app/bridge_input.go`、`yingce-bridge/internal/localmcp/` | `v1.9.2-custom.008` |
 | GC-16 | 首页图片模式复用小布的上下文预算和工具调用。GPT-6 Luna 使用系统模型报价并单独结算，生图沿用用户选择，重试已绑定的图片任务复用原方案 | `web/src/pages/create/`、`backend/internal/app/task_creation.go`、`backend/internal/app/creation_history.go` | `v1.9.2-custom.008` |
-| GC-17 | 自有改动使用 Apache-2.0，保留既有上游 MIT 授权及第三方通知，构建镜像随附许可 | `LICENSE`、`NOTICE`、`LICENSES/MIT.txt`、两份 Dockerfile | `v1.9.2-custom.008` |
+| GC-17 | 自有改动使用 Apache-2.0，保留既有上游 MIT 授权及第三方通知，构建镜像随附许可 | `LICENSES/Apache-2.0.txt`、`NOTICE`、`LICENSES/MIT.txt`、Dockerfile | `v1.9.2-custom.008` |
 | GC-18 | GO TO CANVAS Bridge 桌面客户端、命令行、安装与 Skill 使用自有品牌。沿用设备身份及协议，配套 `bridge-v2.0.0-alpha.2` | `web/src/pages/bridge/`、`backend/internal/app/bridge_auth.go`、`yingce-bridge/`、`yingce-bridge-desktop/`、`scripts/bridge/`、`.github/workflows/bridge-release.yml` | `v1.9.2-custom.008` |
+| GC-19 | 上游 MITNC-1.1 全文、历史许可和自有声明随镜像分发。保留旧库 130 和素材解析日志，禁止在线迁移后直接跨版本回退。Bridge 2.1 源码支持新旧接口、带版本写入和素材事务，默认安装入口仍指向已发布客户端 | `LICENSE`、`NOTICE`、`LICENSES/`、`backend/internal/database/`、`backend/internal/hostupdate/`、`backend/internal/app/bridge_*`、`yingce-bridge/`、`web/src/pages/bridge/` | `v1.9.4-custom.001` |
 
 ## 发行对应
 
@@ -74,3 +80,4 @@ git merge --no-ff vX.Y.Z -m "merge: upstream vX.Y.Z"
 | `v1.9.2-custom.006` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-25 发布 |
 | `v1.9.2-custom.007` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-25 发布 |
 | `v1.9.2-custom.008` | `v1.9.2` + `main@140d1f70` | `140d1f70804bb5097f7fca9acd392ccfbb974e42` | 2026-12-29 发布，配套 Bridge `2.0.0-alpha.2` |
+| `v1.9.4-custom.001` | `v1.9.4` | `d331eca9e96c9652cefa8d1f2a908f5180bae90e` | 2026-12-30 源码已整合，待确认发布 |
