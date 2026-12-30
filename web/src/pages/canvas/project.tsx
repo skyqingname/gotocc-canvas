@@ -4085,7 +4085,11 @@ function CanvasViewportPage() {
                                 </Suspense>
                             ) : null}
 
-                            {collageSources ? <Suspense fallback={null}><CanvasImageCollageDialog sources={collageSources} onSave={(blob, size) => saveImageCollage(collageSources, blob, size)} onClose={() => setCollageSources(null)} /></Suspense> : null}
+                            {collageSources ? (
+                                <Suspense fallback={null}>
+                                    <CanvasImageCollageDialog sources={collageSources} onSave={(blob, size) => saveImageCollage(collageSources, blob, size)} onClose={() => setCollageSources(null)} />
+                                </Suspense>
+                            ) : null}
 
                             {drawingNode ? (
                                 <Suspense
@@ -4250,37 +4254,37 @@ function CanvasViewportPage() {
                             <Suspense fallback={null}>
                                 <CanvasProjectMediaDialogs
                                     cropNode={cropNode}
-                                annotationNode={annotationNode}
-                                annotationEditNode={annotationEditNodeId ? nodeById.get(annotationEditNodeId) || null : null}
-                                regionEditNode={regionEditNode}
-                                imageEditNode={imageEditNode}
-                                layerDecompositionNode={layerDecompositionNodeId ? nodeById.get(layerDecompositionNodeId) || null : null}
-                                textEditNode={textEditNodeId ? nodeById.get(textEditNodeId) || null : null}
-                                imageEditPreset={imageEditPreset}
-                                upscaleNode={upscaleNode}
-                                onCloseCrop={() => setCropNodeId(null)}
-                                onCloseAnnotation={() => setAnnotationNodeId(null)}
-                                onCloseAnnotationEdit={() => setAnnotationEditNodeId(null)}
-                                onCloseRegionEdit={() => setRegionEditNodeId(null)}
-                                onCloseImageEdit={() => {
-                                    setImageEditNodeId(null);
-                                    setImageEditPreset(null);
-                                }}
-                                onCloseLayerDecomposition={() => setLayerDecompositionNodeId(null)}
-                                onCloseTextEdit={() => setTextEditNodeId(null)}
-                                onCloseUpscale={() => setUpscaleNodeId(null)}
-                                onCrop={(node, crop) => void cropImageNode(node, crop)}
-                                onAnnotate={(node, dataUrl) => void saveAnnotatedImageNode(node, dataUrl)}
-                                onAnnotationEdit={(node, payload) => void editAnnotatedImageNode(node, payload)}
-                                onRegionEdit={(node, payload) => void regionEditImageNode(node, payload)}
-                                onImageOperation={(node, payload) => void editImageNode(node, payload)}
-                                onLayerDecomposition={(node, payload) => void decomposeImageLayers(node, payload)}
-                                onDetectText={() => {
-                                    const node = textEditNodeId ? nodeById.get(textEditNodeId) : null;
-                                    return node ? detectImageText(node) : Promise.reject(new Error("图片节点已不存在"));
-                                }}
-                                onTextEdit={(node, payload) => void editTextImageNode(node, payload)}
-                                onUpscale={(node, params) => void upscaleImageNode(node, params)}
+                                    annotationNode={annotationNode}
+                                    annotationEditNode={annotationEditNodeId ? nodeById.get(annotationEditNodeId) || null : null}
+                                    regionEditNode={regionEditNode}
+                                    imageEditNode={imageEditNode}
+                                    layerDecompositionNode={layerDecompositionNodeId ? nodeById.get(layerDecompositionNodeId) || null : null}
+                                    textEditNode={textEditNodeId ? nodeById.get(textEditNodeId) || null : null}
+                                    imageEditPreset={imageEditPreset}
+                                    upscaleNode={upscaleNode}
+                                    onCloseCrop={() => setCropNodeId(null)}
+                                    onCloseAnnotation={() => setAnnotationNodeId(null)}
+                                    onCloseAnnotationEdit={() => setAnnotationEditNodeId(null)}
+                                    onCloseRegionEdit={() => setRegionEditNodeId(null)}
+                                    onCloseImageEdit={() => {
+                                        setImageEditNodeId(null);
+                                        setImageEditPreset(null);
+                                    }}
+                                    onCloseLayerDecomposition={() => setLayerDecompositionNodeId(null)}
+                                    onCloseTextEdit={() => setTextEditNodeId(null)}
+                                    onCloseUpscale={() => setUpscaleNodeId(null)}
+                                    onCrop={(node, crop) => void cropImageNode(node, crop)}
+                                    onAnnotate={(node, dataUrl) => void saveAnnotatedImageNode(node, dataUrl)}
+                                    onAnnotationEdit={(node, payload) => void editAnnotatedImageNode(node, payload)}
+                                    onRegionEdit={(node, payload) => void regionEditImageNode(node, payload)}
+                                    onImageOperation={(node, payload) => void editImageNode(node, payload)}
+                                    onLayerDecomposition={(node, payload) => void decomposeImageLayers(node, payload)}
+                                    onDetectText={() => {
+                                        const node = textEditNodeId ? nodeById.get(textEditNodeId) : null;
+                                        return node ? detectImageText(node) : Promise.reject(new Error("图片节点已不存在"));
+                                    }}
+                                    onTextEdit={(node, payload) => void editTextImageNode(node, payload)}
+                                    onUpscale={(node, params) => void upscaleImageNode(node, params)}
                                     config={effectiveConfig}
                                 />
                             </Suspense>
@@ -4288,14 +4292,14 @@ function CanvasViewportPage() {
                             <Suspense fallback={null}>
                                 <CanvasProjectStatusDialogs
                                     task={taskDetail}
-                                onCloseTask={closeTaskDetails}
-                                onCancelTask={cancelCanvasTask}
-                                superResolveNode={superResolveNode}
-                                onCloseSuperResolve={() => setSuperResolveNodeId(null)}
-                                previewNode={previewNode}
-                                onClosePreview={() => setPreviewNodeId(null)}
-                                clearConfirmOpen={clearConfirmOpen}
-                                onCancelClear={() => setClearConfirmOpen(false)}
+                                    onCloseTask={closeTaskDetails}
+                                    onCancelTask={cancelCanvasTask}
+                                    superResolveNode={superResolveNode}
+                                    onCloseSuperResolve={() => setSuperResolveNodeId(null)}
+                                    previewNode={previewNode}
+                                    onClosePreview={() => setPreviewNodeId(null)}
+                                    clearConfirmOpen={clearConfirmOpen}
+                                    onCancelClear={() => setClearConfirmOpen(false)}
                                     onConfirmClear={clearCanvas}
                                 />
                             </Suspense>
