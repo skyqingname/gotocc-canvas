@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Alert, Button, Checkbox, Dropdown, Input, Popover, Radio, Tag } from "antd";
-import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown-lazy";
+import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown";
 import { validateCreativeAnswers, type CreativeAnswers, type CreativeAssetOption, type CreativePlan, type CreativeProposal, type CreativeQuestionRequest, type CreativeQuote } from "@/lib/creation/creative-agent-contract";
 import "./creative-agent-cards.css";
 

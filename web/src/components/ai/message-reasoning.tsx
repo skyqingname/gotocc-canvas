@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Lightbulb } from "lucide-react";
 
-import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown-lazy";
+import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown";
 
 function LiveReasoningCount() {
     const [elapsedSeconds, setElapsedSeconds] = useState(0);
