@@ -95,7 +95,7 @@ func rollbackFixture(t *testing.T) (*Manager, string, *rollbackHealthTransport) 
 	for path, data := range map[string]string{
 		manager.composePath():         "services: {} # current\n",
 		manager.previousComposePath(): "services: {} # old\n",
-		manager.envPath():             "CANVAS_IMAGE_TAG=2.0.0\nPOSTGRES_DB=canvas\n",
+		manager.envPath():             "CANVAS_IMAGE_TAG=1.0.1\nPOSTGRES_DB=canvas\n",
 		manager.previousEnvPath():     "CANVAS_IMAGE_TAG=1.0.0\nPOSTGRES_DB=canvas\n",
 	} {
 		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
@@ -212,7 +212,7 @@ func TestRollbackManagementAPIKeepsAcceptedRequestAndStatus(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	operation := manager.Snapshot().Operation
-	if operation.Phase != PhaseManualIntervention || operation.AutomaticRollback || operation.FromVersion != "v2.0.0" || operation.RollbackError == "" || !strings.Contains(operation.Logs[0].Message, "fixture rollback") {
+	if operation.Phase != PhaseManualIntervention || operation.AutomaticRollback || operation.FromVersion != "v1.0.1" || operation.RollbackError == "" || !strings.Contains(operation.Logs[0].Message, "fixture rollback") {
 		t.Fatalf("manual rollback status contract changed: %+v", operation)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -306,17 +307,28 @@ func (d *mediaDownload) acceptResponse(resp *http.Response) error {
 		}
 		return nil
 	}
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Range") != "" {
+	if resp.StatusCode != http.StatusOK {
 		return errMediaRangeMismatch
 	}
-	if resp.ContentLength > d.limit {
+	length := resp.ContentLength
+	// 部分结果文件服务器在 200 中也返回范围，只接受覆盖整个文件的单一范围。
+	if ranges := resp.Header.Values("Content-Range"); len(ranges) > 0 {
+		_, size, _ := strings.Cut(ranges[0], "/")
+		total, err := strconv.ParseInt(size, 10, 64)
+		if len(ranges) != 1 || err != nil || total <= 0 || ranges[0] != fmt.Sprintf("bytes 0-%d/%d", total-1, total) ||
+			(length >= 0 && length != total) {
+			return errMediaRangeMismatch
+		}
+		length = total
+	}
+	if length > d.limit {
 		return errors.New("生成文件超过大小限制")
 	}
 	// 服务器忽略 Range 或 If-Range 未命中，200 是一份全新文件，绝不拼到旧前缀后。
 	d.discard()
 	reserve := d.limit
-	if resp.ContentLength > 0 {
-		reserve = resp.ContentLength
+	if length > 0 {
+		reserve = length
 	}
 	file, err := d.service.newMediaTemp(reserve)
 	if err != nil {
@@ -324,7 +336,7 @@ func (d *mediaDownload) acceptResponse(resp *http.Response) error {
 	}
 	d.file = file
 	d.Name = filepath.Base(file.Name())
-	d.Total = resp.ContentLength
+	d.Total = length
 	d.ContentType = resp.Header.Get("Content-Type")
 	d.ETag = resp.Header.Get("ETag")
 	return nil

@@ -20,7 +20,7 @@ func TestOldModelEditorCannotOverwriteBatchChanges(t *testing.T) {
 	}
 	req := exported.ChannelModelRequest
 	req.ExpectedUpdatedAt, req.ExpectedPriceVersion = before.UpdatedAt, before.PriceVersion
-	if _, err := svc.BatchUpdateAdminChannelModels(admin, "channel", []BatchChannelModelUpdate{batchRequest(t, svc, "a", BatchChannelModelChanges{Description: batchText("新批量修改")})}); err != nil {
+	if _, err := svc.BatchUpdateAdminChannelModels(admin, "channel", []BatchChannelModelUpdate{batchRequest(t, svc, "a", BatchChannelModelChanges{PricingEnabled: batchBool(false)})}); err != nil {
 		t.Fatal(err)
 	}
 	committed, err := svc.repo.ChannelModelByID("channel", "a")

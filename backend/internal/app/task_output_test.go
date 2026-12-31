@@ -255,7 +255,7 @@ func TestTaskDetailCurrentBilling(t *testing.T) {
 
 func TestTaskDetailBillingScope(t *testing.T) {
 	db := newSQLiteTestDB(t)
-	if err := db.AutoMigrate(&model.Task{}, &model.BillingOrder{}, &model.ApiCallLog{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.BillingOrder{}, &model.ApiCallLog{}, &model.RouteAttempt{}); err != nil {
 		t.Fatal(err)
 	}
 	svc := &Service{repo: repository.New(db)}

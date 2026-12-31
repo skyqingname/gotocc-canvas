@@ -185,6 +185,7 @@ func TestBridgeEndToEndHTTPWebSocketAndMCP(t *testing.T) {
 	}
 
 	// 6. Public SKILL.md download endpoint returns real markdown containing the server origin.
+	t.Setenv("CANVAS_PUBLIC_BASE_URL", ts.URL)
 	skillResp, err := http.Get(ts.URL + "/api/bridge/download/skill.md")
 	if err != nil {
 		t.Fatal(err)

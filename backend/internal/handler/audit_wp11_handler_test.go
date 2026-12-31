@@ -294,8 +294,8 @@ func TestWP11PublicOriginIgnoresForwardedHost(t *testing.T) {
 	if strings.Contains(res.Body.String(), "evil.example") {
 		t.Fatalf("X-Forwarded-Host was trusted: %s", res.Body.String())
 	}
-	if !strings.Contains(res.Body.String(), "https://canvas.example.com") {
-		t.Fatalf("expected request host origin, got: %s", res.Body.String())
+	if strings.Contains(res.Body.String(), req.Host) || !strings.Contains(res.Body.String(), service.BridgeSkillBundle("").ServerOrigin) {
+		t.Fatalf("expected default public origin, got: %s", res.Body.String())
 	}
 
 	t.Setenv("CANVAS_PUBLIC_BASE_URL", "https://public.example.com/")

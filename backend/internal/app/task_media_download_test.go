@@ -118,6 +118,36 @@ func TestDownloadTaskMediaKeepsExternalCancellation(t *testing.T) {
 	}
 }
 
+func TestMediaDownloadContentRangeOnOK(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		ranges []string
+		length int64
+		want   error
+	}{
+		{"full", []string{"bytes 0-7/8"}, 8, nil},
+		{"unknown length", []string{"bytes 0-7/8"}, -1, nil},
+		{"partial", []string{"bytes 0-3/8"}, 4, errMediaRangeMismatch},
+		{"nonzero start", []string{"bytes 1-7/8"}, -1, errMediaRangeMismatch},
+		{"invalid", []string{"bytes 0-7/*"}, -1, errMediaRangeMismatch},
+		{"conflicting length", []string{"bytes 0-7/8"}, 7, errMediaRangeMismatch},
+		{"multiple", []string{"bytes 0-7/8", "bytes 0-3/8"}, 8, errMediaRangeMismatch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &mediaDownload{service: &Service{dataDir: t.TempDir()}, limit: 16}
+			defer d.discard()
+			d.Offset, d.Total, d.ETag = 2, 6, `"old"`
+			resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Range": tc.ranges}, ContentLength: tc.length}
+			if err := d.acceptResponse(resp); !errors.Is(err, tc.want) {
+				t.Fatalf("acceptResponse() = %v, want %v", err, tc.want)
+			}
+			if tc.want == nil && (d.Offset != 0 || d.Total != 8 || d.ETag != "") {
+				t.Fatalf("expected a fresh 8-byte download, got %+v", d.mediaDownloadPartial)
+			}
+		})
+	}
+}
+
 func TestMediaDownloadLogErrorIsRedacted(t *testing.T) {
 	for _, tc := range []struct {
 		err  error
