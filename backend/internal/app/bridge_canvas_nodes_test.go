@@ -9,6 +9,16 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func bridgeTestCanvasOps(svc *Service, dev *model.BridgeDevice, id string, revision int64) func(...map[string]any) (map[string]any, error) {
+	return func(ops ...map[string]any) (map[string]any, error) {
+		result, err := svc.BridgeMCPApplyCanvasOps(dev, id, BridgeMCPCanvasOpRequest{ExpectedRevision: revision, Ops: ops})
+		if err == nil {
+			revision = result["revision"].(int64)
+		}
+		return result, err
+	}
+}
+
 func TestBridgeCanvasNodeWritesAndWebRead(t *testing.T) {
 	svc, user := newBridgeTestService(t, true)
 	defer svc.Close()
@@ -18,9 +28,7 @@ func TestBridgeCanvasNodeWritesAndWebRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := stringValue(created["id"])
-	op := func(items ...map[string]any) (map[string]any, error) {
-		return svc.BridgeMCPApplyCanvasOps(dev, id, BridgeMCPCanvasOpRequest{Ops: items})
-	}
+	op := bridgeTestCanvasOps(svc, dev, id, created["revision"].(int64))
 	get := func() bridgeCanvasDocument {
 		t.Helper()
 		raw, err := svc.UserCanvasProject(user, id)
@@ -115,12 +123,11 @@ func TestBridgeCanvasMediaBindingsAndRollback(t *testing.T) {
 		}
 	}
 	seed := json.RawMessage(`{"id":"media-check","revision":0,"nodes":[{"id":"old","type":"image","resourceId":"image"},{"id":"prompt","type":"text","content":"web prompt"}],"connections":[{"id":"edge","fromNodeId":"old","toNodeId":"prompt"}]}`)
-	if _, err := svc.UpsertUserCanvasProject(user, seed); err != nil {
+	saved, err := svc.UpsertUserCanvasProject(user, seed)
+	if err != nil {
 		t.Fatal(err)
 	}
-	apply := func(ops ...map[string]any) (map[string]any, error) {
-		return svc.BridgeMCPApplyCanvasOps(dev, id, BridgeMCPCanvasOpRequest{Ops: ops})
-	}
+	apply := bridgeTestCanvasOps(svc, dev, id, saved.Revision)
 	add := func(name, kind, res string) map[string]any {
 		return map[string]any{"type": "add_node", "nodeId": name, "nodeType": kind, "resourceId": res, "content": "media prompt"}
 	}

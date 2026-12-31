@@ -15,7 +15,7 @@ import (
 func assertAgreementRejection(t *testing.T, err error) {
 	t.Helper()
 	var appErr *AuthError
-	if !errors.As(err, &appErr) || appErr.Status != 400 || appErr.Message != "请先同意影策服务协议" {
+	if !errors.As(err, &appErr) || appErr.Status != 400 || appErr.Message != "请先同意GO TO CANVAS服务协议" {
 		t.Fatalf("error = %v, want agreement rejection", err)
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"yingce/backend/internal/service"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -29,8 +31,8 @@ func TestAuditM076SkillDownloadIgnoresForwardedHost(t *testing.T) {
 	if strings.Contains(body, "evil.example") {
 		t.Fatalf("skill.md trusted X-Forwarded-Host: %s", body)
 	}
-	if !strings.Contains(body, "https://canvas.example") {
-		t.Fatalf("skill.md missing request host origin: %s", body)
+	if strings.Contains(body, req.Host) || !strings.Contains(body, service.BridgeSkillBundle("").ServerOrigin) {
+		t.Fatalf("expected default skill.md independent of the request host: %s", body)
 	}
 }
 

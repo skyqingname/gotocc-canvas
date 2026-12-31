@@ -38,6 +38,9 @@ func TestResourceObjectsBackfillMigrationUpgradesReadyPlatformResources(t *testi
 	if err := db.AutoMigrate(
 		&schemaMigration{},
 		&yingceSchemaMigration{},
+		&model.Skill{},
+		&model.BillingOrder{},
+		&model.Task{},
 		&model.Resource{},
 		&model.ResourceObject{},
 		&model.ResourceObjectPin{},
